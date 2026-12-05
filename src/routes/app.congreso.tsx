@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
-import { Play, Pause, RotateCcw, Hand, Users, Trophy, Gavel, FileText, CalendarDays, CheckCircle2, Mic, Radio, Target, X } from "lucide-react";
+import { Play, Pause, RotateCcw, Hand, Users, Trophy, Gavel, FileText, CalendarDays, CheckCircle2, Mic, Radio, Target } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader, Panel, Chip, PrimaryBtn, GhostBtn } from "@/components/ui-kit";
 import { useApp } from "@/lib/app-store";
 import { councilCan, initials, type CouncilRole } from "@/lib/progress";
@@ -150,6 +152,9 @@ function Congreso() {
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
+  const [side, setSide] = useState("vivo");
+  const [doc, setDoc] = useState("ficha");
+  const [roleOpen, setRoleOpen] = useState(false);
   const [xp, setXp] = useState(0);
   const [rewarded, setRewarded] = useState<string[]>([]);
 
@@ -318,6 +323,7 @@ function Congreso() {
 
   const openVote = (msg: string) => {
     patch((c) => ({ step: voteIdx, speaker: null, queue: [], feed: feedOf(c, "🗳️", msg) }));
+    setDoc("votacion");
     setRunning(false); setTime(room.speakSecs);
   };
 
@@ -369,6 +375,7 @@ function Congreso() {
   const tone = time < 30 ? "text-coral" : time < 60 ? "text-warning" : "text-bright";
   const speech = s.speaker ? s.speeches.find((x) => x.n === s.speaker) : undefined;
   const selected = sel ? roster.find((p) => p.n === sel) : undefined;
+  const selectedSpeech = selected ? s.speeches.find((x) => x.n === selected.n) : undefined;
   const ranking = [...Object.entries(s.scores), ["Tú", xp] as [string, number]].sort((a, b) => b[1] - a[1]);
   const top = ranking.slice(0, 5);
   if (!top.some(([n]) => n === "Tú")) top[4] = ["Tú", xp];
@@ -393,40 +400,30 @@ function Congreso() {
   return (
     <div>
       <PageHeader eyebrow="Democracia en acción" title="Concejo Simulado" desc="Entra a la sala, asume un rol, pide la palabra, debate con tiempo y vota mientras la sesión avanza en vivo."
-        action={<div className="flex flex-wrap gap-2"><Chip tone="gold">🏆 {xp} XP en sesión</Chip><Chip tone="violet">Rol: {role}</Chip></div>} />
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="gold">🏆 {xp} XP en sesión</Chip>
+            <GhostBtn disabled={s.closed} onClick={() => setRoleOpen(true)}>{roles.find((r) => r.k === role)?.icon} Rol: {role} · Cambiar</GhostBtn>
+          </div>
+        } />
 
       {/* Salas */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         {rooms.map((r) => {
           const rs = sessions[r.id]!;
           return (
-            <button key={r.id} onClick={() => selectRoom(r.id)}
-              className={`rounded-2xl border p-4 text-left transition ${r.id === roomId ? "border-primary bg-accent ring-2 ring-primary/30" : "bg-card hover:bg-accent/50"}`}>
+            <button key={r.id} onClick={() => selectRoom(r.id)} aria-pressed={r.id === roomId}
+              className={`rounded-2xl border p-3 text-left transition ${r.id === roomId ? "border-primary bg-accent ring-2 ring-primary/30" : "bg-card hover:bg-accent/50"}`}>
               <div className="flex items-center justify-between gap-2">
                 <Chip tone={rs.closed ? "success" : r.live ? "coral" : "warning"}>{rs.closed ? "✓ Finalizada" : r.live ? "● En vivo" : "Programada"}</Chip>
                 <span className="flex items-center gap-1 text-xs text-muted-foreground"><Users className="h-3.5 w-3.5" />{r.members}</span>
               </div>
-              <p className="mt-3 font-bold">{r.name}</p>
+              <p className="mt-2 font-bold">{r.name}</p>
               <p className="text-xs text-muted-foreground">{r.type} · {r.when} · +{r.xp} XP</p>
             </button>
           );
         })}
       </div>
-
-      {/* Roles */}
-      <Panel className="mt-6">
-        <h3 className="font-bold">Elige tu rol</h3>
-        <div className="mt-4 grid gap-3 min-[430px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-          {roles.map((r) => (
-            <button key={r.k} disabled={s.closed} onClick={() => { if (r.k === role) return; setRole(r.k); setSel(null); patch({ queue: s.queue.filter((q) => q !== "Tú"), speaker: myTurn ? null : s.speaker }); toast(`Ahora eres ${r.k}`); }}
-              className={`rounded-xl border p-3 text-left transition disabled:opacity-60 ${role === r.k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-accent"}`}>
-              <span className="text-2xl">{r.icon}</span>
-              <p className="mt-1 text-sm font-semibold">{r.k}</p>
-              <p className={`text-xs ${role === r.k ? "opacity-80" : "text-muted-foreground"}`}>{r.d}</p>
-            </button>
-          ))}
-        </div>
-      </Panel>
 
       {/* Sala programada */}
       {!room.live && (
@@ -457,7 +454,7 @@ function Congreso() {
       )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <div className="min-w-0 space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-4 lg:col-span-2">
           {/* Sala */}
           <section aria-label={`Sala: ${room.name}`} className="bg-chamber overflow-hidden rounded-2xl p-3 text-navy-foreground shadow-lift sm:p-5">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs">
@@ -538,6 +535,26 @@ function Congreso() {
                 : <p className="font-semibold">📜 {room.agenda[s.step]} en curso</p>}
             </div>
 
+            {/* Tu intervención: aparece cuando tienes la palabra */}
+            {myTurn && active && (
+              <div className="mt-3 flex flex-col gap-2 rounded-xl border border-gold/60 bg-navy-foreground/10 p-3 sm:flex-row">
+                <select aria-label="Postura" value={stance} onChange={(e) => setStance(e.target.value)} className="min-h-11 rounded-xl border bg-background px-3 py-2.5 text-sm text-foreground">
+                  <option>A favor</option><option>En contra</option><option>Propuesta</option>
+                </select>
+                <input aria-label="Tu argumento" value={text} onChange={(e) => setText(e.target.value)} placeholder="Escribe tu argumento..." className="min-h-11 min-w-0 flex-1 rounded-xl border bg-background px-3 py-2.5 text-sm text-foreground" />
+                <PrimaryBtn onClick={speak}>Intervenir</PrimaryBtn>
+              </div>
+            )}
+
+            {/* Tu voto: aparece cuando se abre la votación */}
+            {inVote && can.vote && !s.myVote && (
+              <div className="mt-3 grid gap-2 rounded-xl border border-gold/60 bg-navy-foreground/10 p-3 sm:grid-cols-3" role="group" aria-label="Emite tu voto">
+                <button type="button" className={`${hudBtn} bg-success text-navy hover:bg-success/90`} onClick={() => cast("yes")}>Votar a favor</button>
+                <button type="button" className={`${hudBtn} bg-coral text-navy hover:bg-coral/90`} onClick={() => cast("no")}>En contra</button>
+                <button type="button" className={hudBtn} onClick={() => cast("abstain")}>Abstenerme</button>
+              </div>
+            )}
+
             {/* Acciones */}
             {active && (
               <div className="mt-3 flex flex-wrap gap-2">
@@ -562,44 +579,113 @@ function Congreso() {
               <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-gold" />Tú</span>
               {showVotes && (["yes", "no", "abstain"] as const).map((k) => <span key={k} className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-sm ${VOTE[k].bar}`} />{VOTE[k].label}</span>)}
             </div>
-            {!can.speak && active && <p className="mt-2 text-xs opacity-80">Como {role} no intervienes en el debate: observa, reacciona y prepara tu {role === "Secretario/a" ? "acta" : "informe"}.</p>}
+            {active && <p className="mt-2 text-xs opacity-80">{!can.speak ? `Como ${role} no intervienes en el debate: observa, reacciona y prepara tu ${role === "Secretario/a" ? "acta" : "informe"}.` : "Toca a cualquier asistente para ver su ficha."}</p>}
           </section>
+        </div>
 
-          {/* Ficha del asistente */}
-          {selected && (
-            <Panel>
-              <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
-                <div className="grid h-12 w-12 place-items-center rounded-full bg-accent font-bold text-accent-foreground">{initials(selected.n)}</div>
-                <div className="min-w-0">
-                  <p className="truncate font-bold">{selected.n}</p>
-                  <p className="text-xs text-muted-foreground">{selected.role} · Bancada {BANCADAS[selected.bancada]?.name} · {s.scores[selected.n] ?? 0} pts</p>
-                  <p className="mt-2 text-sm">{statusOf(selected.n)}</p>
-                  {s.speeches.find((x) => x.n === selected.n) && <p className="mt-1 text-sm text-muted-foreground">«{s.speeches.find((x) => x.n === selected.n)?.t}»</p>}
+        {/* Panel lateral por pestañas */}
+        <Panel className="min-w-0 self-start">
+          <Tabs value={side} onValueChange={setSide}>
+            <TabsList className="grid h-auto w-full grid-cols-4">
+              <TabsTrigger value="vivo" className="min-h-9 px-1 text-xs">En vivo</TabsTrigger>
+              <TabsTrigger value="agenda" className="min-h-9 px-1 text-xs">Agenda</TabsTrigger>
+              <TabsTrigger value="misiones" className="min-h-9 px-1 text-xs">Misiones</TabsTrigger>
+              <TabsTrigger value="ranking" className="min-h-9 px-1 text-xs">Ranking</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="vivo" className="mt-4">
+              <h3 className="flex items-center gap-2 font-bold"><Radio className={`h-4 w-4 ${active && !paused ? "animate-pulse text-coral" : "text-muted-foreground"}`} />Actividad en vivo</h3>
+              <ol role="log" aria-label="Actividad de la sala" className="mt-3 max-h-[26rem] space-y-2 overflow-y-auto pr-1 text-sm">
+                {s.feed.length === 0 ? <li className="text-muted-foreground">La actividad aparecerá aquí cuando inicie la sesión.</li>
+                  : s.feed.map((f) => (
+                    <li key={f.id} className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2"><span className="text-xs tabular-nums text-muted-foreground">{f.t}</span><span>{f.icon}</span><span className="min-w-0">{f.text}</span></li>
+                  ))}
+              </ol>
+            </TabsContent>
+
+            <TabsContent value="agenda" className="mt-4">
+              <h3 className="font-bold">Orden del día</h3>
+              <ol className="mt-3 space-y-2 text-sm">
+                {room.agenda.map((a, i) => (
+                  <li key={a} className={`flex gap-3 rounded-lg px-2 py-1.5 ${i < s.step || s.closed ? "text-muted-foreground line-through" : i === s.step && room.live ? "bg-accent font-semibold text-primary" : ""}`}><span>{i + 1}.</span>{a}</li>
+                ))}
+              </ol>
+              {active && can.agenda && (
+                <GhostBtn className="mt-4 w-full" onClick={advance}>{s.step + 1 >= closeIdx ? "Cerrar la sesión" : `Pasar a: ${room.agenda[s.step + 1]}`}</GhostBtn>
+              )}
+              {inDebate && !can.agenda && (
+                <GhostBtn className="mt-4 w-full" onClick={() => { const msg = can.speak ? "Moción aprobada: se cierra el debate y se abre la votación" : "La mesa cerró el debate y abrió la votación"; openVote(msg); toast(msg); }}>
+                  {can.speak ? "Moción de suficiente ilustración" : "Esperar el cierre del debate"}
+                </GhostBtn>
+              )}
+              {inVote && !can.vote && !can.agenda && <GhostBtn className="mt-4 w-full" onClick={() => close()}>Ver el resultado de la votación</GhostBtn>}
+              {active && !can.agenda && <p className="mt-3 text-xs text-muted-foreground">La presidencia y la secretaría (simuladas) llevan el orden del día.</p>}
+
+              <h3 className="mt-6 font-bold">Lista de oradores</h3>
+              <ul className="mt-3 space-y-2 text-sm">
+                {s.queue.length === 0 ? <li className="text-muted-foreground">Sin solicitudes</li> : s.queue.map((q, i) => <li key={q + i} className="flex gap-2"><span className="font-bold text-primary">{i + 1}</span><span className={q === "Tú" ? "font-semibold" : ""}>{q}</span></li>)}
+              </ul>
+            </TabsContent>
+
+            <TabsContent value="misiones" className="mt-4">
+              <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-bold"><Target className="h-4 w-4 text-primary" />Misiones de la sesión</h3><Chip tone={allDone ? "success" : "gold"}>{missionsDone}/{missions.length}</Chip></div>
+              <ul className="mt-3 space-y-2 text-sm">
+                {missions.map((m) => (
+                  <li key={m.l} className={`flex items-center gap-2 ${m.d ? "text-success" : ""}`}><CheckCircle2 className={`h-4 w-4 shrink-0 ${m.d ? "" : "text-muted-foreground/40"}`} />{m.l}</li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs text-muted-foreground">{s.bonus ? "✓ Bono de +30 XP ganado." : room.live ? "Complétalas todas y gana un bono de +30 XP." : "Se activan cuando inicie la sesión."}</p>
+            </TabsContent>
+
+            <TabsContent value="ranking" className="mt-4">
+              <h3 className="flex items-center gap-2 font-bold"><Trophy className="h-4 w-4 text-gold" />Ranking en vivo</h3>
+              <ol className="mt-3 space-y-2">
+                {top.map(([n, p], i) => (
+                  <li key={n} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl p-2.5 text-sm ${n === "Tú" ? "bg-accent font-semibold" : "bg-secondary"}`}><span>{["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`}</span><span className="truncate">{n}</span><b>{p} pts</b></li>
+                ))}
+              </ol>
+            </TabsContent>
+          </Tabs>
+        </Panel>
+      </div>
+
+      {/* Documentos de la sesión por pestañas */}
+      <Panel className="mt-6">
+        <Tabs value={doc} onValueChange={setDoc}>
+          <TabsList className="grid h-auto w-full grid-cols-3 sm:inline-grid sm:w-auto">
+            <TabsTrigger value="ficha" className="min-h-9 px-2 text-xs sm:px-4 sm:text-sm">Ficha</TabsTrigger>
+            <TabsTrigger value="intervenciones" className="min-h-9 px-2 text-xs sm:px-4 sm:text-sm">Intervenciones ({s.speeches.length})</TabsTrigger>
+            <TabsTrigger value="votacion" className="min-h-9 px-2 text-xs sm:px-4 sm:text-sm">Votación</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="ficha" className="mt-5">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-primary"><FileText className="h-4 w-4" />Ficha de la actividad</div>
+            <h2 className="mt-3 text-xl font-bold sm:text-2xl">{room.bill.title}</h2>
+            <p className="mt-2 text-muted-foreground">{room.bill.summary}</p>
+            <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+              <div className="rounded-xl bg-secondary p-3"><p className="text-xs text-muted-foreground">Autor</p><p className="font-semibold">{room.bill.author}</p></div>
+              <div className="rounded-xl bg-secondary p-3"><p className="text-xs text-muted-foreground">Duración</p><p className="font-semibold">{room.bill.duration}</p></div>
+              <div className="rounded-xl bg-secondary p-3"><p className="text-xs text-muted-foreground">Recompensa</p><p className="font-semibold">+{room.xp} XP</p></div>
+            </div>
+            <p className="mt-4 text-sm"><b>Objetivo:</b> {room.bill.objective}</p>
+            <div className="mt-2 flex flex-wrap gap-2">{room.bill.rules.map((r) => <Chip key={r}>{r}</Chip>)}</div>
+          </TabsContent>
+
+          <TabsContent value="intervenciones" className="mt-5">
+            {s.speeches.length === 0 && <p className="text-sm text-muted-foreground">Aún no hay intervenciones en esta sala.</p>}
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {s.speeches.map((x, i) => (
+                <div key={x.n + x.t} className="rounded-xl bg-secondary p-4">
+                  <div className="flex items-center justify-between gap-2"><p className="truncate font-semibold">{x.n}</p><Chip tone={x.s === "A favor" ? "success" : x.s === "En contra" ? "coral" : "violet"}>{x.s}</Chip></div>
+                  <p className="mt-2 text-sm text-muted-foreground">"{x.t}"</p>
+                  <button disabled={x.liked || x.n === "Tú"} onClick={() => patch((c) => ({ speeches: c.speeches.map((y, j) => j === i ? { ...y, likes: y.likes + 1, liked: true } : y), did: { ...c.did, like: true }, scores: { ...c.scores, [x.n]: (c.scores[x.n] ?? 0) + 5 } }))} className={`mt-3 min-h-9 text-xs font-semibold ${x.liked ? "text-success" : "text-primary"} disabled:cursor-default`}>👏 {x.likes} {x.liked ? "· valorado" : "buen argumento"}</button>
                 </div>
-                <button type="button" aria-label="Cerrar ficha del asistente" onClick={() => setSel(null)} className="grid h-9 w-9 place-items-center rounded-lg hover:bg-accent"><X className="h-4 w-4" /></button>
-              </div>
-              {active && <GhostBtn className="mt-3 w-full sm:w-auto" onClick={() => react("👏", selected)}>👏 Aplaudir a {selected.n.split(" ")[0]}</GhostBtn>}
-            </Panel>
-          )}
+              ))}
+            </div>
+          </TabsContent>
 
-          {/* Tu intervención */}
-          {can.speak && active && (
-            <Panel className={myTurn ? "border-gold ring-2 ring-gold/40" : ""}>
-              <h3 className="font-bold">Tu intervención</h3>
-              <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-                <select aria-label="Postura" value={stance} onChange={(e) => setStance(e.target.value)} disabled={!myTurn} className="min-h-11 rounded-xl border bg-background px-3 py-2.5 text-sm disabled:opacity-60">
-                  <option>A favor</option><option>En contra</option><option>Propuesta</option>
-                </select>
-                <input aria-label="Tu argumento" value={text} onChange={(e) => setText(e.target.value)} disabled={!myTurn} placeholder={myTurn ? "Escribe tu argumento..." : "Pide la palabra para intervenir"} className="min-h-11 min-w-0 flex-1 rounded-xl border bg-background px-3 py-2.5 text-sm disabled:opacity-60" />
-                <PrimaryBtn onClick={speak} disabled={!myTurn}>Intervenir</PrimaryBtn>
-              </div>
-              {!myTurn && <p className="mt-2 text-xs text-muted-foreground">{inDebate ? "Solo puedes intervenir cuando la presidencia te da la palabra." : "Las intervenciones se hacen durante el punto de Debate."}</p>}
-            </Panel>
-          )}
-
-          {/* Votación */}
-          <Panel>
-            <div className="flex items-center justify-between gap-2"><h3 className="font-bold">Votación</h3>{showVotes && <span className="text-xs font-semibold text-muted-foreground">{castCount} de {voters} votos</span>}</div>
+          <TabsContent value="votacion" className="mt-5">
+            <div className="flex items-center justify-between gap-2"><h3 className="font-bold">Resultado de la votación</h3>{showVotes && <span className="text-xs font-semibold text-muted-foreground">{castCount} de {voters} votos</span>}</div>
             <div className="mt-3 space-y-3">
               {(["yes", "no", "abstain"] as const).map((k) => (
                 <div key={k}>
@@ -608,112 +694,48 @@ function Congreso() {
                 </div>
               ))}
             </div>
-            <div className="mt-5 grid gap-3 sm:flex sm:flex-wrap sm:items-center">
-              {!room.live ? <p className="text-sm text-muted-foreground">La votación se habilitará cuando inicie la sesión.</p>
-                : s.myVote ? <p className="font-semibold text-primary">Tu voto: {VOTE[s.myVote].label}{inVote && pendingSim > 0 ? ` · faltan ${pendingSim} por votar` : ""}</p>
-                : !can.vote ? <p className="text-sm text-muted-foreground">Como {role} no votas: tu tarea es {role === "Secretario/a" ? "llevar el orden del día y el acta" : "observar y entregar tu informe"}.</p>
-                : s.closed ? <p className="text-sm text-muted-foreground">La votación ya cerró.</p>
-                : !inVote ? <p className="text-sm text-muted-foreground">La votación se abre cuando el orden del día llegue al punto «Votación».</p>
-                : <>
-                  <PrimaryBtn onClick={() => cast("yes")}>Votar a favor</PrimaryBtn>
-                  <GhostBtn onClick={() => cast("no")}>En contra</GhostBtn>
-                  <GhostBtn onClick={() => cast("abstain")}>Abstenerme</GhostBtn>
-                </>}
-            </div>
-          </Panel>
-        </div>
-
-        <div className="min-w-0 space-y-6">
-          {/* Misiones */}
-          <Panel>
-            <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-bold"><Target className="h-4 w-4 text-primary" />Misiones de la sesión</h3><Chip tone={allDone ? "success" : "gold"}>{missionsDone}/{missions.length}</Chip></div>
-            <ul className="mt-3 space-y-2 text-sm">
-              {missions.map((m) => (
-                <li key={m.l} className={`flex items-center gap-2 ${m.d ? "text-success" : ""}`}><CheckCircle2 className={`h-4 w-4 shrink-0 ${m.d ? "" : "text-muted-foreground/40"}`} />{m.l}</li>
-              ))}
-            </ul>
-            <p className="mt-3 text-xs text-muted-foreground">{s.bonus ? "✓ Bono de +30 XP ganado." : room.live ? "Complétalas todas y gana un bono de +30 XP." : "Se activan cuando inicie la sesión."}</p>
-          </Panel>
-
-          {/* En vivo */}
-          <Panel>
-            <h3 className="flex items-center gap-2 font-bold"><Radio className={`h-4 w-4 ${active && !paused ? "animate-pulse text-coral" : "text-muted-foreground"}`} />En vivo</h3>
-            <ol role="log" aria-label="Actividad de la sala" className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1 text-sm">
-              {s.feed.length === 0 ? <li className="text-muted-foreground">La actividad aparecerá aquí cuando inicie la sesión.</li>
-                : s.feed.map((f) => (
-                  <li key={f.id} className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2"><span className="text-xs tabular-nums text-muted-foreground">{f.t}</span><span>{f.icon}</span><span className="min-w-0">{f.text}</span></li>
-                ))}
-            </ol>
-          </Panel>
-
-          {/* Orden del día */}
-          <Panel>
-            <h3 className="font-bold">Orden del día</h3>
-            <ol className="mt-4 space-y-2 text-sm">
-              {room.agenda.map((a, i) => (
-                <li key={a} className={`flex gap-3 rounded-lg px-2 py-1.5 ${i < s.step || s.closed ? "text-muted-foreground line-through" : i === s.step && room.live ? "bg-accent font-semibold text-primary" : ""}`}><span>{i + 1}.</span>{a}</li>
-              ))}
-            </ol>
-            {active && can.agenda && (
-              <GhostBtn className="mt-4 w-full" onClick={advance}>{s.step + 1 >= closeIdx ? "Cerrar la sesión" : `Pasar a: ${room.agenda[s.step + 1]}`}</GhostBtn>
-            )}
-            {inDebate && !can.agenda && (
-              <GhostBtn className="mt-4 w-full" onClick={() => { openVote(can.speak ? "Moción aprobada: se cierra el debate y se abre la votación" : "La mesa cerró el debate y abrió la votación"); toast(can.speak ? "Moción aprobada: se cierra el debate y se abre la votación" : "La mesa cerró el debate y abrió la votación"); }}>
-                {can.speak ? "Moción de suficiente ilustración" : "Esperar el cierre del debate"}
-              </GhostBtn>
-            )}
-            {inVote && !can.vote && !can.agenda && <GhostBtn className="mt-4 w-full" onClick={() => close()}>Ver el resultado de la votación</GhostBtn>}
-            {active && !can.agenda && <p className="mt-3 text-xs text-muted-foreground">La presidencia y la secretaría (simuladas) llevan el orden del día.</p>}
-          </Panel>
-
-          {/* Turnos */}
-          <Panel>
-            <h3 className="font-bold">Lista de oradores</h3>
-            <ul className="mt-3 space-y-2 text-sm">
-              {s.queue.length === 0 ? <li className="text-muted-foreground">Sin solicitudes</li> : s.queue.map((q, i) => <li key={q + i} className="flex gap-2"><span className="font-bold text-primary">{i + 1}</span><span className={q === "Tú" ? "font-semibold" : ""}>{q}</span></li>)}
-            </ul>
-          </Panel>
-
-          {/* Ranking */}
-          <Panel>
-            <div className="flex items-center gap-2 font-bold"><Trophy className="h-4 w-4 text-gold" />Ranking en vivo</div>
-            <ol className="mt-3 space-y-2">
-              {top.map(([n, p], i) => (
-                <li key={n} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl p-2.5 text-sm ${n === "Tú" ? "bg-accent font-semibold" : "bg-secondary"}`}><span>{["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`}</span><span className="truncate">{n}</span><b>{p} pts</b></li>
-              ))}
-            </ol>
-          </Panel>
-        </div>
-      </div>
-
-      {/* Ficha */}
-      <Panel className="mt-6">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase text-primary"><FileText className="h-4 w-4" />Ficha de la actividad</div>
-        <h2 className="mt-3 text-xl font-bold sm:text-2xl">{room.bill.title}</h2>
-        <p className="mt-2 text-muted-foreground">{room.bill.summary}</p>
-        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-          <div className="rounded-xl bg-secondary p-3"><p className="text-xs text-muted-foreground">Autor</p><p className="font-semibold">{room.bill.author}</p></div>
-          <div className="rounded-xl bg-secondary p-3"><p className="text-xs text-muted-foreground">Duración</p><p className="font-semibold">{room.bill.duration}</p></div>
-          <div className="rounded-xl bg-secondary p-3"><p className="text-xs text-muted-foreground">Recompensa</p><p className="font-semibold">+{room.xp} XP</p></div>
-        </div>
-        <p className="mt-4 text-sm"><b>Objetivo:</b> {room.bill.objective}</p>
-        <div className="mt-2 flex flex-wrap gap-2">{room.bill.rules.map((r) => <Chip key={r}>{r}</Chip>)}</div>
+            <p className={`mt-5 text-sm ${s.myVote ? "font-semibold text-primary" : "text-muted-foreground"}`}>
+              {!room.live ? "La votación se habilitará cuando inicie la sesión."
+                : s.myVote ? `Tu voto: ${VOTE[s.myVote].label}${inVote && pendingSim > 0 ? ` · faltan ${pendingSim} por votar` : ""}`
+                : !can.vote ? `Como ${role} no votas: tu tarea es ${role === "Secretario/a" ? "llevar el orden del día y el acta" : "observar y entregar tu informe"}.`
+                : s.closed ? "La votación ya cerró."
+                : !inVote ? "La votación se abre cuando el orden del día llegue al punto «Votación»."
+                : "Emite tu voto con los botones de la sala."}
+            </p>
+          </TabsContent>
+        </Tabs>
       </Panel>
 
-      {/* Intervenciones */}
-      <Panel className="mt-6">
-        <h3 className="font-bold">Intervenciones</h3>
-        {s.speeches.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Aún no hay intervenciones en esta sala.</p>}
-        <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {s.speeches.map((x, i) => (
-            <div key={x.n + x.t} className="rounded-xl bg-secondary p-4">
-              <div className="flex items-center justify-between gap-2"><p className="truncate font-semibold">{x.n}</p><Chip tone={x.s === "A favor" ? "success" : x.s === "En contra" ? "coral" : "violet"}>{x.s}</Chip></div>
-              <p className="mt-2 text-sm text-muted-foreground">"{x.t}"</p>
-              <button disabled={x.liked || x.n === "Tú"} onClick={() => patch((c) => ({ speeches: c.speeches.map((y, j) => j === i ? { ...y, likes: y.likes + 1, liked: true } : y), did: { ...c.did, like: true }, scores: { ...c.scores, [x.n]: (c.scores[x.n] ?? 0) + 5 } }))} className={`mt-3 min-h-9 text-xs font-semibold ${x.liked ? "text-success" : "text-primary"} disabled:cursor-default`}>👏 {x.likes} {x.liked ? "· valorado" : "buen argumento"}</button>
-            </div>
-          ))}
-        </div>
-      </Panel>
+      {/* Ventana: elegir rol */}
+      <Dialog open={roleOpen} onOpenChange={setRoleOpen}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Elige tu rol</DialogTitle><DialogDescription>Cada rol tiene tareas distintas en la sesión. Puedes cambiarlo mientras la sesión esté abierta.</DialogDescription></DialogHeader>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {roles.map((r) => (
+              <button key={r.k} aria-pressed={role === r.k} onClick={() => { setRoleOpen(false); if (r.k === role) return; setRole(r.k); setSel(null); patch({ queue: s.queue.filter((q) => q !== "Tú"), speaker: myTurn ? null : s.speaker }); toast(`Ahora eres ${r.k}`); }}
+                className={`grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-xl border p-3 text-left transition ${role === r.k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-accent"}`}>
+                <span className="text-2xl">{r.icon}</span>
+                <span className="min-w-0"><span className="block text-sm font-semibold">{r.k}</span><span className={`block text-xs ${role === r.k ? "opacity-80" : "text-muted-foreground"}`}>{r.d}</span></span>
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Ventana: ficha del asistente */}
+      <Dialog open={!!selected} onOpenChange={(o) => { if (!o) setSel(null); }}>
+        {selected && (
+          <DialogContent className="max-h-[90dvh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-3"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-accent text-base font-bold text-accent-foreground">{initials(selected.n)}</span>{selected.n}</DialogTitle>
+              <DialogDescription>{selected.role} · Bancada {BANCADAS[selected.bancada]?.name} · {s.scores[selected.n] ?? 0} pts</DialogDescription>
+            </DialogHeader>
+            <p className="text-sm">{statusOf(selected.n)}</p>
+            {selectedSpeech && <p className="rounded-xl bg-secondary p-3 text-sm text-muted-foreground"><Chip tone={selectedSpeech.s === "A favor" ? "success" : selectedSpeech.s === "En contra" ? "coral" : "violet"}>{selectedSpeech.s}</Chip><span className="mt-2 block">«{selectedSpeech.t}»</span></p>}
+            {active && <PrimaryBtn onClick={() => react("👏", selected)}>👏 Aplaudir a {selected.n.split(" ")[0]}</PrimaryBtn>}
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }
