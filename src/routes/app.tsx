@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/Brand";
 import { user } from "@/lib/data";
+import { AppProvider, useApp } from "@/lib/app-store";
+import { initials, levelFor } from "@/lib/progress";
 
 export const Route = createFileRoute("/app")({
   head: () => ({ meta: [
@@ -35,7 +37,39 @@ const nav = [
 ] as const;
 
 function AppLayout() {
+  return <AppProvider><Shell /></AppProvider>;
+}
+
+function Notifications() {
+  const { log, unread, set } = useApp();
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative max-[359px]:hidden">
+      <button className="relative grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-accent" aria-label="Notificaciones" aria-expanded={show}
+        onClick={() => { setShow(!show); set({ unread: 0 }); }}>
+        <Bell className="h-5 w-5 text-muted-foreground" />
+        {unread > 0 && <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-coral px-1 text-[10px] font-bold text-primary-foreground">{unread > 9 ? "9+" : unread}</span>}
+      </button>
+      {show && (<>
+        <div className="fixed inset-0 z-40" onClick={() => setShow(false)} />
+        <div className="absolute right-0 top-12 z-50 max-h-[70dvh] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border bg-card p-3 shadow-lift" role="region" aria-label="Actividad reciente">
+          <p className="px-2 pb-2 text-sm font-bold">Tu actividad</p>
+          {log.length === 0 ? <p className="px-2 pb-2 text-sm text-muted-foreground">Aún no tienes actividad en esta sesión. Completa una lección, vota o únete a un reto.</p>
+            : <ul className="space-y-1">{log.map((e) => (
+              <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl px-2 py-2 text-sm hover:bg-secondary">
+                <span className="min-w-0"><span className="block break-words font-medium">{e.text}</span><span className="text-xs text-muted-foreground">{e.time}</span></span>
+                {e.xp > 0 && <span className="shrink-0 text-xs font-bold text-primary">+{e.xp} XP</span>}
+              </li>))}</ul>}
+        </div>
+      </>)}
+    </div>
+  );
+}
+
+function Shell() {
   const [open, setOpen] = useState(false);
+  const { xp, profile } = useApp();
+  const lv = levelFor(xp);
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
     return () => { document.body.style.overflow = ""; };
@@ -69,9 +103,9 @@ function AppLayout() {
           <div className="hidden text-sm text-muted-foreground lg:block">Centro para el Liderazgo Valiente Miguel Uribe Turbay</div>
           <div className="flex min-w-0 items-center justify-end gap-1 sm:gap-4">
             <span className="hidden items-center gap-1 text-sm font-semibold min-[360px]:flex"><Flame className="h-4 w-4 text-coral" />{user.streak}</span>
-            <span className="truncate rounded-full bg-accent px-2 py-1 text-xs font-bold text-accent-foreground">{user.xp.toLocaleString("es-CO")} XP</span>
-            <button className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-accent max-[359px]:hidden" aria-label="Notificaciones"><Bell className="h-5 w-5 text-muted-foreground" /></button>
-            <Link to="/app/perfil" aria-label="Abrir mi perfil" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy text-xs font-bold text-navy-foreground">MG</Link>
+            <span className="truncate rounded-full bg-accent px-2 py-1 text-xs font-bold text-accent-foreground">Nv. {lv.level} · {xp.toLocaleString("es-CO")} XP</span>
+            <Notifications />
+            <Link to="/app/perfil" aria-label="Abrir mi perfil" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy text-xs font-bold text-navy-foreground">{initials(profile.name)}</Link>
           </div>
         </header>
         <main className="mx-auto max-w-6xl overflow-x-hidden px-4 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-5 md:px-8 md:py-8">

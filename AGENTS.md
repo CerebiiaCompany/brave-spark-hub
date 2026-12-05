@@ -10,3 +10,6 @@
 <!-- LOVABLE:END -->
 
 - Responsive rule: app overlays use dynamic viewport height and safe-area padding; dense header rows use shrink-safe grids.
+- Shared progress: XP, course progress, profile, community projects and challenges live in `src/lib/app-store.tsx` (context mounted in `app.tsx`); modules call `gain()`/`set()` instead of local toasts, so the header, Inicio, Logros and Perfil stay in sync.
+- Pure rules (levels, council role permissions, budget validation) live in `src/lib/progress.ts` with tests in `src/test/`; run `bunx vitest run`.
+- Formación keeps the open course and route filter in the URL (`?curso=`, `?ruta=`) so other modules can deep-link.

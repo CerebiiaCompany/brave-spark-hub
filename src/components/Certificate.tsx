@@ -1,23 +1,24 @@
 import { Download, Printer, Share2, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
-import { user } from "@/lib/data";
+import { useApp } from "@/lib/app-store";
 import { certCode, downloadCertificatePdf, type Course } from "@/lib/course-content";
 import { Logo } from "@/components/Brand";
 import { GhostBtn, PrimaryBtn } from "@/components/ui-kit";
 
-export function certData(c: Course, date = new Date()) {
+export function certData(c: Course, name: string, date = new Date()) {
   return {
-    name: user.name,
+    name,
     course: c.title,
     hours: c.hours,
     path: c.path,
-    code: certCode(c.id, user.name),
+    code: certCode(c.id, name),
     date: date.toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric" }),
   };
 }
 
 export function CertificateModal({ course, onClose }: { course: Course; onClose: () => void }) {
-  const d = certData(course);
+  const { profile } = useApp();
+  const d = certData(course, profile.name);
   const share = async () => {
     const text = `Obtuve el certificado "${d.course}" (${d.hours} h) del Centro para el Liderazgo Valiente. Código: ${d.code}`;
     try {

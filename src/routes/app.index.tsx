@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Flame, Star, Award, Rocket, Clock, TrendingUp } from "lucide-react";
 import { user, courses, challenges, activities, skills, badges, levels } from "@/lib/data";
 import { Panel, Bar, Stat } from "@/components/ui-kit";
+import { useApp, challengePct, coursePct } from "@/lib/app-store";
+import { levelFor } from "@/lib/progress";
 
 export const Route = createFileRoute("/app/")({
   head: () => ({ meta: [
@@ -13,19 +15,30 @@ export const Route = createFileRoute("/app/")({
 });
 
 function Dashboard() {
-  const current = courses[0]!;
+  const app = useApp();
+  const lv = levelFor(app.xp);
+  const first = app.profile.name.split(" ")[0] ?? "";
+  const current = courses.find((c) => { const p = coursePct(c, app.courseDone); return p > 0 && p < 100; }) ?? courses.find((c) => coursePct(c, app.courseDone) < 100) ?? courses[0]!;
+  const currentPct = coursePct(current, app.courseDone);
+  const nextLesson = Math.min((app.courseDone[current.id] ?? 0) + 1, current.lessons);
+  const overall = Math.round(courses.reduce((a, c) => a + coursePct(c, app.courseDone), 0) / courses.length);
+  const myProjects = user.projects + app.myProjects.length;
+  const myChallenges = challenges.filter((c) => app.challenges[c.id]);
   return (
     <div className="space-y-6">
       <Panel className="relative overflow-hidden bg-navy p-5 text-navy-foreground sm:p-8">
         <div className="absolute inset-0 bg-grid opacity-20" />
         <div className="relative grid gap-6 md:grid-cols-[1.4fr_1fr] md:items-end">
           <div>
-            <p className="text-navy-foreground/70">Hola, {user.first} 👋</p>
+            <p className="text-navy-foreground/70">Hola, {first} 👋</p>
             <h1 className="mt-1 text-3xl font-bold md:text-4xl">Tu liderazgo está avanzando.</h1>
-            <p className="mt-4 text-sm text-navy-foreground/70">Nivel {user.level} · {user.levelName} → siguiente: {levels[user.level]}</p>
+            <p className="mt-4 text-sm text-navy-foreground/70">Nivel {lv.level} · {levels[lv.level - 1]}{levels[lv.level] ? ` → siguiente: ${levels[lv.level]} (faltan ${lv.toNext} XP)` : ""}</p>
             <div className="mt-2 h-2.5 max-w-md overflow-hidden rounded-full bg-navy-foreground/15">
-              <div className="h-full rounded-full bg-bright" style={{ width: `${user.levelProgress}%` }} />
+              <div className="h-full rounded-full bg-bright" style={{ width: `${lv.progress}%` }} />
             </div>
+            {app.recommended
+              ? <p className="mt-3 text-sm text-navy-foreground/80">Ruta recomendada: <b>{app.recommended}</b></p>
+              : <Link to="/app/diagnostico" className="mt-3 inline-block text-sm font-semibold text-navy-foreground underline underline-offset-4">Haz tu diagnóstico y descubre tu ruta →</Link>}
           </div>
            <div className="flex items-center gap-3 md:justify-end">
             <Flame className="h-8 w-8 text-coral" />
@@ -35,12 +48,12 @@ function Dashboard() {
       </Panel>
 
       <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-7">
-        <Stat label="Nivel" value={user.level} icon={<Star className="h-4 w-4" />} />
-        <Stat label="XP" value={user.xp.toLocaleString("es-CO")} icon={<TrendingUp className="h-4 w-4" />} />
+        <Stat label="Nivel" value={lv.level} icon={<Star className="h-4 w-4" />} />
+        <Stat label="XP" value={app.xp.toLocaleString("es-CO")} icon={<TrendingUp className="h-4 w-4" />} />
         <Stat label="Racha" value={`🔥 ${user.streak}`} />
-        <Stat label="Progreso" value={`${user.progress}%`} />
+        <Stat label="Progreso" value={`${overall}%`} />
         <Stat label="Insignias" value={user.badges} icon={<Award className="h-4 w-4" />} />
-        <Stat label="Proyectos" value={user.projects} icon={<Rocket className="h-4 w-4" />} />
+        <Stat label="Proyectos" value={myProjects} icon={<Rocket className="h-4 w-4" />} />
         <Stat label="Horas" value={`${user.hours}h`} icon={<Clock className="h-4 w-4" />} />
       </div>
 
@@ -48,9 +61,9 @@ function Dashboard() {
         <Panel className="lg:col-span-2">
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">Continúa</p>
           <h2 className="mt-2 text-2xl font-bold">{current.title}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Módulo 4 · Diseño de la agenda pública</p>
-          <div className="mt-5 flex items-center gap-4"><Bar value={current.progress} /><span className="shrink-0 text-sm font-semibold">{current.progress}%</span></div>
-          <Link to="/app/formacion" className="mt-5 inline-flex rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-bright">Continuar</Link>
+          <p className="mt-1 text-sm text-muted-foreground">{current.path} · Lección {nextLesson} de {current.lessons}</p>
+          <div className="mt-5 flex items-center gap-4"><Bar value={currentPct} /><span className="shrink-0 text-sm font-semibold">{currentPct}%</span></div>
+          <Link to="/app/formacion" search={{ curso: current.id }} className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-bright">{currentPct === 0 ? "Empezar curso" : "Continuar lección"}</Link>
         </Panel>
         <Panel>
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">Tu próxima sesión</p>
@@ -65,12 +78,13 @@ function Dashboard() {
         <Panel>
           <div className="flex items-center justify-between"><h3 className="font-bold">Mis retos</h3><Link to="/app/retos" className="text-sm font-semibold text-primary">Ver todos</Link></div>
           <div className="mt-4 space-y-4">
-            {challenges.slice(0, 3).map((c) => (
+            {myChallenges.length === 0 && <p className="text-sm text-muted-foreground">Aún no te has unido a ningún reto.</p>}
+            {myChallenges.slice(0, 3).map((c) => { const pct = challengePct(c, app.challenges[c.id]); return (
               <div key={c.id}>
                 <p className="text-sm font-medium">{c.title}</p>
-                <div className="mt-2 flex items-center gap-3"><Bar value={c.progress} /><span className="text-xs font-semibold text-primary">+{c.xp}</span></div>
+                <div className="mt-2 flex items-center gap-3"><Bar value={pct} /><span className="shrink-0 text-xs font-semibold text-primary">{pct === 100 ? "Entregado" : `${pct}%`}</span></div>
               </div>
-            ))}
+            ); })}
           </div>
         </Panel>
         <Panel>

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Upload, Paperclip, X } from "lucide-react";
 import { PageHeader, Panel, Chip, GhostBtn, PrimaryBtn, Bar } from "@/components/ui-kit";
+import { useApp } from "@/lib/app-store";
 
 export const Route = createFileRoute("/app/informacion")({
   head: () => ({
@@ -39,6 +40,7 @@ const cases: Case[] = [
 type Work = { answers: Record<string, string>; files: string[]; pick: string | null };
 
 function Info() {
+  const app = useApp();
   const [sel, setSel] = useState<string | null>(null);
   const [work, setWork] = useState<Record<string, Work>>({});
   const [filter, setFilter] = useState("Todos");
@@ -55,7 +57,8 @@ function Info() {
       if (filled < 5) { toast.error("Responde las 5 preguntas de investigación (mín. 10 caracteres)"); return; }
       if (w.files.length === 0) { toast.error("Sube al menos un soporte"); return; }
       set({ pick: v });
-      v === c.verdict ? toast.success(`¡Correcto! +${c.xp} XP`) : toast.error("No es el veredicto correcto. Revisa la explicación.");
+      if (v === c.verdict) app.gain(c.xp, `Caso verificado: ${c.topic}`);
+      else { app.note(`Caso por repasar: ${c.topic}`); toast.error("No es el veredicto correcto. Revisa la explicación."); }
     };
     return (
       <div>
@@ -83,12 +86,12 @@ function Info() {
               <h3 className="font-bold">Soportes</h3>
               <p className="mt-1 text-xs text-muted-foreground">Capturas, PDF o enlaces que respalden tu investigación.</p>
               <label className="mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed p-5 text-sm text-muted-foreground hover:bg-accent">
-                <Upload className="h-5 w-5" />Subir archivo
+                <Upload className="h-5 w-5" />Subir archivo{w.files.length === 0 && <span className="text-xs">Necesitas al menos un soporte para emitir tu veredicto</span>}
                 <input type="file" multiple className="hidden" disabled={!!w.pick} onChange={(e) => { const f = Array.from(e.target.files ?? []).map((x) => x.name); if (f.length) { set({ files: [...w.files, ...f] }); toast.success(`${f.length} soporte(s) agregado(s)`); } e.target.value = ""; }} />
               </label>
               <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); const i = e.currentTarget.elements.namedItem("url") as HTMLInputElement; if (i.value.startsWith("http")) { set({ files: [...w.files, i.value] }); i.value = ""; } else toast.error("Enlace no válido"); }}>
-                <input name="url" placeholder="https://fuente..." className="min-w-0 flex-1 rounded-xl border bg-background px-3 py-2 text-sm" />
-                <GhostBtn>Añadir</GhostBtn>
+                <input name="url" aria-label="Enlace de la fuente" disabled={!!w.pick} placeholder="https://fuente..." className="min-w-0 flex-1 rounded-xl border bg-background px-3 py-2 text-sm" />
+                <GhostBtn disabled={!!w.pick}>Añadir</GhostBtn>
               </form>
               <ul className="mt-3 space-y-2">
                 {w.files.map((f, i) => (
@@ -101,6 +104,7 @@ function Info() {
             </Panel>
             <Panel>
               <h3 className="font-bold">Tu veredicto</h3>
+              {!w.pick && <p className="mt-1 text-xs text-muted-foreground">{filled < 5 ? `Responde las ${5 - filled} preguntas que faltan.` : w.files.length === 0 ? "Agrega un soporte para habilitar el veredicto." : "Tienes un solo intento: elige con base en tu evidencia."}</p>}
               <div className="mt-4 grid gap-2 min-[430px]:grid-cols-3">
                 {verdicts.map((o) => (
                   <button key={o} onClick={() => !w.pick && submit(o)}
@@ -130,7 +134,7 @@ function Info() {
               <div className="flex flex-wrap gap-2"><Chip>{c.topic}</Chip>{w?.pick ? <Chip tone={w.pick === c.verdict ? "success" : "coral"}>{w.pick === c.verdict ? "✓ Resuelto" : "✗ Revisar"}</Chip> : <Chip tone="gold">+{c.xp} XP</Chip>}</div>
               <p className="mt-3 flex-1 font-semibold">{c.claim}</p>
               <p className="mt-2 text-xs text-muted-foreground">Origen: {c.origin}</p>
-              <PrimaryBtn className="mt-4" onClick={() => setSel(c.id)}>{w ? "Continuar" : "Investigar"}</PrimaryBtn>
+              <PrimaryBtn className="mt-4" onClick={() => setSel(c.id)}>{w?.pick ? "Ver resultado" : w ? "Continuar" : "Investigar"}</PrimaryBtn>
             </Panel>
           );
         })}

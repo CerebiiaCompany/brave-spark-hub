@@ -3,6 +3,7 @@ import { useState } from "react";
 import { paths } from "@/lib/data";
 import { ArrowLeft, ArrowRight, CheckCircle2, RotateCcw } from "lucide-react";
 import { PageHeader, Panel, Bar, GhostBtn, PrimaryBtn, Chip } from "@/components/ui-kit";
+import { useApp } from "@/lib/app-store";
 
 export const Route = createFileRoute("/app/diagnostico")({
   head: () => ({ meta: [
@@ -22,12 +23,24 @@ const qs = [
 ] as const;
 
 function Diagnostico() {
+  const app = useApp();
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<number[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const score = [0, 1, 2].map((i) => answers.filter((a) => a === i).length);
   const done = step >= qs.length;
-  const next = () => { if (selected === null) return; setAnswers([...answers.slice(0, step), selected]); setStep(step + 1); setSelected(answers[step + 1] ?? null); };
+  const next = () => {
+    if (selected === null) return;
+    const all = [...answers.slice(0, step), selected, ...answers.slice(step + 1)];
+    setAnswers(all); setStep(step + 1); setSelected(all[step + 1] ?? null);
+    if (step + 1 >= qs.length) {
+      const sc = [0, 1, 2].map((i) => all.filter((a) => a === i).length);
+      const title = paths[sc.indexOf(Math.max(...sc))]!.title;
+      const firstTime = app.recommended === null;
+      app.set({ recommended: title });
+      if (firstTime) app.gain(30, `Diagnóstico completado: ${title}`); else app.note(`Diagnóstico actualizado: ${title}`);
+    }
+  };
   const best = score.indexOf(Math.max(...score));
   const bp = paths[best]!;
   const q = qs[Math.min(step, qs.length - 1)]!;
@@ -47,7 +60,7 @@ function Diagnostico() {
             </div>
             <div className="mt-6 grid grid-cols-2 gap-3">
               <GhostBtn disabled={step === 0} onClick={() => { const prev = step - 1; setStep(prev); setSelected(answers[prev] ?? null); }}><ArrowLeft className="h-4 w-4" /> Atrás</GhostBtn>
-              <PrimaryBtn disabled={selected === null} onClick={next}>Siguiente <ArrowRight className="h-4 w-4" /></PrimaryBtn>
+              <PrimaryBtn disabled={selected === null} onClick={next}>{step + 1 >= qs.length ? "Ver mi resultado" : "Siguiente"} <ArrowRight className="h-4 w-4" /></PrimaryBtn>
             </div>
           </>
         ) : (
@@ -62,9 +75,9 @@ function Diagnostico() {
                 <div key={p.id}><div className="flex justify-between text-sm"><span>{p.title}</span><span className="font-semibold">{Math.round(((score[i] ?? 0) / qs.length) * 100)}%</span></div><Bar value={((score[i] ?? 0) / qs.length) * 100} className="mt-1" /></div>
               ))}
             </div>
-            <div className="mt-7 rounded-xl bg-secondary p-4 text-left"><p className="text-sm font-bold">Tu siguiente paso</p><p className="mt-1 text-sm text-muted-foreground">Comienza una lección de tu ruta recomendada y gana tus primeros 20 XP.</p></div>
+            <div className="mt-7 rounded-xl bg-secondary p-4 text-left"><p className="text-sm font-bold">Tu siguiente paso</p><p className="mt-1 text-sm text-muted-foreground">Guardamos esta ruta como tu recomendación. Empieza un curso de la ruta y gana 20 XP por lección.</p></div>
             <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-              <Link to="/app/formacion" className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-bright">Ver mi ruta</Link>
+              <Link to="/app/formacion" search={{ ruta: bp.title }} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-bright">Ver los cursos de mi ruta</Link>
               <GhostBtn onClick={() => { setStep(0); setAnswers([]); setSelected(null); }}><RotateCcw className="h-4 w-4" /> Repetir</GhostBtn>
             </div>
           </div>

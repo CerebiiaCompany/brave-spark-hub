@@ -8,3 +8,6 @@
 - [x] Corregir responsive transversal y metadatos
 - [x] Verificar recorridos en móvil y escritorio
 - [x] Revisión responsive integral en celular, tableta y escritorio
+- [x] Revisión de flujos reales en cada módulo (progreso y XP compartidos, Concejo con turnos y cierre, entregables en Incubadora y Retos, postulaciones, perfil editable)
+- [ ] Guardado permanente y cuentas reales (requiere activar Lovable Cloud; hoy el avance se pierde al recargar)
+- [ ] Comunidad, calendario, bienvenida inicial y herramientas de administración
