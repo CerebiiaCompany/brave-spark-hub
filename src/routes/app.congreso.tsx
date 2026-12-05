@@ -5,12 +5,21 @@ import { Play, Pause, RotateCcw, Hand, Users, Trophy, Gavel, FileText, CalendarD
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader, Panel, Chip, PrimaryBtn, GhostBtn } from "@/components/ui-kit";
-import { CouncilOnboarding } from "@/components/council-onboarding";
+import { CouncilLobby, type LobbySearch } from "@/components/council-lobby";
 import { useApp } from "@/lib/app-store";
 import { councilCan, initials, type CouncilRole } from "@/lib/progress";
-import { BANCADAS, COUNCIL_ROLE_INFO, MESA_ROLES, buildRoster, canEnterCouncil, hemicycle, type CouncilRoom, type Lean, type Person } from "@/lib/council";
+import { BANCADAS, COUNCIL_ROLE_INFO, MESA_ROLES, buildRoster, canEnterRoom, hemicycle, requestJoin, roleSeats, type CouncilRoom, type Lean, type Membership, type Person } from "@/lib/council";
+import { COUNCIL_ROOMS } from "@/lib/council-rooms";
+
+const SEARCH_KEYS = ["vista", "q", "tipo", "estado", "ingreso", "sala"] as const;
+function cleanSearch(raw: Record<string, unknown>): LobbySearch {
+  const out: LobbySearch = {};
+  for (const key of SEARCH_KEYS) { const value = raw[key]; if (typeof value === "string" && value) out[key] = value; }
+  return out;
+}
 
 export const Route = createFileRoute("/app/congreso")({
+  validateSearch: cleanSearch,
   head: () => ({
     meta: [
       { title: "Concejo Simulado — Liderazgo Valiente" },
@@ -26,32 +35,7 @@ export const Route = createFileRoute("/app/congreso")({
 type Speech = { n: string; s: string; t: string; likes: number; liked: boolean };
 type Room = CouncilRoom;
 
-const rooms: Room[] = [
-  { id: "c1", name: "Sala Plenaria Cúcuta", type: "Concejo municipal", live: true, when: "En sesión ahora", members: 28, xp: 150, speakSecs: 180,
-    bill: { title: "Proyecto de Acuerdo 014 — Presupuesto participativo juvenil", summary: "Destina el 5% del presupuesto de inversión a proyectos elegidos por jóvenes.", author: "Bancada Juvenil Norte", objective: "Aprobar o negar en segundo debate con argumentos fiscales y sociales.", duration: "45 min", rules: ["3 min por intervención", "1 réplica por bancada", "Votación nominal"], yes: 14, no: 6, abstain: 2 },
-    agenda: ["Llamado a lista", "Lectura del proyecto", "Debate", "Votación", "Cierre"],
-    bench: [
-      { n: "Juan D. Ramírez", s: "A favor", t: "Con el 5% podemos financiar al menos 40 iniciativas juveniles al año." },
-      { n: "Valentina Cruz", s: "Propuesta", t: "Propongo que cada proyecto tenga un informe público de ejecución." },
-    ],
-    seed: [
-      { n: "Santiago Rojas", s: "A favor", t: "Los jóvenes necesitamos decidir sobre lo que nos afecta.", likes: 12 },
-      { n: "Laura Méndez", s: "En contra", t: "Primero definamos mecanismos de control del gasto.", likes: 8 },
-    ] },
-  { id: "c2", name: "Comisión Primera", type: "Comisión de gobierno", live: true, when: "En sesión ahora", members: 12, xp: 100, speakSecs: 120,
-    bill: { title: "Proyecto 015 — Veeduría juvenil de obras", summary: "Crea una veeduría juvenil que audita contratos de infraestructura.", author: "Laura Méndez", objective: "Primer debate: ajustar articulado.", duration: "30 min", rules: ["2 min por intervención", "Proposiciones por escrito"], yes: 5, no: 3, abstain: 1 },
-    agenda: ["Instalación", "Ponencia", "Debate", "Votación", "Cierre"],
-    bench: [
-      { n: "Andrés Peña", s: "En contra", t: "La veeduría duplicaría funciones de la Contraloría municipal." },
-      { n: "Camila Torres", s: "A favor", t: "Una veeduría juvenil acerca el control ciudadano a los barrios." },
-    ],
-    seed: [
-      { n: "Laura Méndez", s: "A favor", t: "Los jóvenes usamos las obras; debemos poder revisarlas.", likes: 6 },
-    ] },
-  { id: "c3", name: "Cámara Binacional", type: "Congreso simulado", live: false, when: "Sábado · 9:00 AM", members: 40, xp: 200, speakSecs: 240,
-    bill: { title: "Proyecto de Ley 22 — Empleo juvenil en frontera", summary: "Incentivos tributarios a empresas que contraten jóvenes de zonas de frontera.", author: "Bancada Frontera", objective: "Debate de control y votación en plenaria.", duration: "60 min", rules: ["4 min por intervención", "Moción de orden permitida"], yes: 0, no: 0, abstain: 0 },
-    agenda: ["Llamado a lista", "Ponencia", "Debate", "Votación", "Cierre"], bench: [], seed: [] },
-];
+const rooms: Room[] = COUNCIL_ROOMS;
 
 const roles = COUNCIL_ROLE_INFO;
 
@@ -119,9 +103,14 @@ function Congreso() {
   const app = useApp();
   const [roomId, setRoomId] = useState(rooms[0]!.id);
   const [entered, setEntered] = useState(false);
-  const [prepStep, setPrepStep] = useState(0);
-  const [readBrief, setReadBrief] = useState(false);
-  const [prepRole, setPrepRole] = useState<CouncilRole | null>(null);
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const setSearch = (next: LobbySearch, replace = false) => navigate({ to: ".", replace, search: (prev) => cleanSearch({ ...prev, ...next }) });
+  // Salas que la coordinación ya te asignó (muestra) y las que solicites.
+  const [memberships, setMemberships] = useState<Record<string, Membership>>({
+    c1: { status: "miembro", role: "Concejal", by: "admin" },
+    c3: { status: "miembro", role: "Veedor/a ciudadano", by: "admin" },
+  });
   const room = rooms.find((r) => r.id === roomId)!;
   const roster = rosters[roomId]!;
   const [sessions, setSessions] = useState<Record<string, Session>>(() => Object.fromEntries(rooms.map((r) => [r.id, newSession(r)])));
@@ -176,32 +165,53 @@ function Congreso() {
 
   const gain = (n: number, msg: string) => { setXp((x) => x + n); app.gain(n, msg); };
 
-  const selectRoom = (id: string) => {
-    const r = rooms.find((x) => x.id === id)!;
-    setRoomId(id); setEntered(false); setPrepStep(0); setReadBrief(false); setPrepRole(null);
-    setRunning(false); setPaused(false); setTime(r.speakSecs); setText(""); setReport(""); setSel(null);
+  const enterRoom = (id: string) => {
+    const r = rooms.find((x) => x.id === id);
+    const m = memberships[id];
+    if (!r || !m || !canEnterRoom(m)) { toast.error("Necesitas el ingreso aprobado para entrar a esta sala."); return; }
+    setRoomId(id); setRole(m.role); setEntered(true); setPaused(!r.live);
+    setRunning(false); setTime(r.speakSecs); setText(""); setReport(""); setSel(null);
+    if (!r.live) setSessions((all) => ({ ...all, [id]: { ...all[id]!, enrolled: true } }));
+    toast.success(r.live ? `Entras a ${r.name} como ${m.role}` : `Recorres ${r.name}. La sesión aún no inicia.`);
   };
 
-  const enterRoom = () => {
-    if (!canEnterCouncil(readBrief, prepRole)) return;
-    setEntered(true); setPaused(false);
-    app.note(`Preparación completada para ${room.name} como ${prepRole}`);
-    toast.success(`Todo listo: entras como ${prepRole}`);
-  };
-
-  const reserveSeat = () => {
-    if (!canEnterCouncil(readBrief, prepRole)) return;
-    if (!s.enrolled) {
-      patch({ enrolled: true });
-      app.note(`Inscripción a ${room.name} (${room.when})`);
-      toast.success(`Curul reservada como ${prepRole}. Te avisaremos antes de iniciar.`);
+  const requestRoom = (id: string, wanted: CouncilRole, note: string) => {
+    const r = rooms.find((x) => x.id === id);
+    if (!r) return;
+    const res = requestJoin(r, memberships[id], { role: wanted, read: true, note });
+    if (!res.ok) { toast.error(res.error); return; }
+    setMemberships((all) => ({ ...all, [id]: res.membership }));
+    if (res.membership.status === "miembro") {
+      app.note(`Te uniste a ${r.name} como ${wanted}`);
+      toast.success(`Ya haces parte de ${r.name} como ${wanted}`);
+    } else {
+      app.note(`Solicitud enviada a ${r.name} (${r.code}) como ${wanted}`);
+      toast(`Solicitud enviada. ${r.admins[0]?.n ?? "El administrador"} la revisará.`);
     }
-    setEntered(true); setPaused(true);
   };
 
-  const backToPrep = () => {
-    setEntered(false); setPaused(true); setRunning(false); setPrepStep(0); setSel(null);
+  const leaveRoom = (id: string) => {
+    const r = rooms.find((x) => x.id === id);
+    const m = memberships[id];
+    if (!r || !m) return;
+    setMemberships((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)));
+    toast(m.status === "pendiente" ? `Solicitud a ${r.name} cancelada` : `Te retiraste de ${r.name}`);
   };
+
+  // Demostración: el administrador (simulado) aprueba la solicitud pendiente a los pocos segundos.
+  const pendingId = Object.keys(memberships).find((id) => memberships[id]?.status === "pendiente");
+  useEffect(() => {
+    if (!pendingId) return;
+    const r = rooms.find((x) => x.id === pendingId);
+    const t = setTimeout(() => {
+      setMemberships((all) => { const m = all[pendingId]; return m?.status === "pendiente" ? { ...all, [pendingId]: { ...m, status: "miembro" } } : all; });
+      app.note(`${r?.admins[0]?.n ?? "El administrador"} aprobó tu ingreso a ${r?.name}`);
+      toast.success(`Ingreso aprobado: ${r?.name}`);
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [pendingId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const backToLobby = () => { setEntered(false); setPaused(true); setRunning(false); setSel(null); };
 
   // Quien prefiere menos movimiento entra con la sala en pausa.
   useEffect(() => { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPaused(true); }, []);
@@ -413,13 +423,8 @@ function Congreso() {
 
   if (!entered) {
     return (
-      <CouncilOnboarding
-        rooms={rooms} room={room} step={prepStep} setStep={setPrepStep}
-        onSelectRoom={selectRoom} role={prepRole}
-        onRole={(nextRole) => { setPrepRole(nextRole); setRole(nextRole); }}
-        read={readBrief} onRead={setReadBrief} enrolled={s.enrolled}
-        onEnter={enterRoom} onEnroll={reserveSeat}
-      />
+      <CouncilLobby rooms={rooms} memberships={memberships} search={search} onSearch={setSearch}
+        onRequest={requestRoom} onCancel={leaveRoom} onEnter={enterRoom} />
     );
   }
 
@@ -429,7 +434,7 @@ function Congreso() {
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Chip tone="gold">🏆 {xp} XP en sesión</Chip>
-            <GhostBtn onClick={backToPrep}>Guía y salas</GhostBtn>
+            <GhostBtn onClick={backToLobby}>Salir a mis salas</GhostBtn>
             <GhostBtn disabled={s.closed} onClick={() => setRoleOpen(true)}>{roles.find((r) => r.k === role)?.icon} Rol: {role} · Cambiar</GhostBtn>
           </div>
         } />
@@ -438,8 +443,8 @@ function Congreso() {
       {!room.live && (
         <Panel className="mt-6 border-warning/40 bg-warning/10">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-            <div className="min-w-0"><p className="flex items-center gap-2 font-bold"><CalendarDays className="h-4 w-4 shrink-0" />Esta sesión inicia el {room.when.toLowerCase()}</p><p className="mt-1 text-sm text-muted-foreground">Inscríbete para reservar tu curul. Mientras tanto puedes recorrer la sala, leer la ficha y preparar tus argumentos.</p></div>
-            <PrimaryBtn disabled={s.enrolled} onClick={reserveSeat}>{s.enrolled ? <><CheckCircle2 className="h-4 w-4" />Inscrito/a</> : "Inscribirme"}</PrimaryBtn>
+            <div className="min-w-0"><p className="flex items-center gap-2 font-bold"><CalendarDays className="h-4 w-4 shrink-0" />Esta sesión inicia el {room.when.toLowerCase()}</p><p className="mt-1 text-sm text-muted-foreground">Tu curul ya está reservada. Mientras tanto puedes recorrer la sala, leer la ficha y preparar tus argumentos.</p></div>
+            <Chip tone="success"><CheckCircle2 className="mr-1 h-3.5 w-3.5" />Curul reservada</Chip>
           </div>
         </Panel>
       )}
@@ -458,7 +463,7 @@ function Congreso() {
             </div>
           )}
           {s.report && <p className="mt-3 text-sm font-semibold text-success">✓ Documento entregado a la mesa directiva.</p>}
-          <GhostBtn className="mt-4 w-full sm:w-auto" onClick={() => { setSessions({ ...sessions, [roomId]: newSession(room) }); setTime(room.speakSecs); setSel(null); setReadBrief(false); setPrepRole(null); backToPrep(); }}><RotateCcw className="h-4 w-4" />Preparar otra simulación</GhostBtn>
+          <GhostBtn className="mt-4 w-full sm:w-auto" onClick={() => { setSessions({ ...sessions, [roomId]: newSession(room) }); setTime(room.speakSecs); backToLobby(); }}><RotateCcw className="h-4 w-4" />Volver a mis salas</GhostBtn>
         </Panel>
       )}
 
@@ -718,13 +723,13 @@ function Congreso() {
       {/* Ventana: elegir rol */}
       <Dialog open={roleOpen} onOpenChange={setRoleOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Elige tu rol</DialogTitle><DialogDescription>Cada rol tiene tareas distintas en la sesión. Puedes cambiarlo mientras la sesión esté abierta.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Elige tu rol</DialogTitle><DialogDescription>Cada rol tiene tareas distintas. Puedes cambiar a un rol con cupo mientras la sesión esté abierta.</DialogDescription></DialogHeader>
           <div className="grid gap-2 sm:grid-cols-2">
-            {roles.map((r) => (
-              <button key={r.k} aria-pressed={role === r.k} onClick={() => { setRoleOpen(false); if (r.k === role) return; setRole(r.k); setSel(null); patch({ queue: s.queue.filter((q) => q !== "Tú"), speaker: myTurn ? null : s.speaker }); toast(`Ahora eres ${r.k}`); }}
-                className={`grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-xl border p-3 text-left transition ${role === r.k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-accent"}`}>
+            {roleSeats(room).map((r) => (
+              <button key={r.k} aria-pressed={role === r.k} disabled={r.free === 0 && r.k !== role} onClick={() => { setRoleOpen(false); if (r.k === role) return; setRole(r.k); setSel(null); setMemberships((all) => { const m = all[roomId]; return m ? { ...all, [roomId]: { ...m, role: r.k } } : all; }); patch({ queue: s.queue.filter((q) => q !== "Tú"), speaker: myTurn ? null : s.speaker }); toast(`Ahora eres ${r.k}`); }}
+                className={`grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${role === r.k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-accent"}`}>
                 <span className="text-2xl">{r.icon}</span>
-                <span className="min-w-0"><span className="block text-sm font-semibold">{r.k}</span><span className={`block text-xs ${role === r.k ? "opacity-80" : "text-muted-foreground"}`}>{r.d}</span></span>
+                <span className="min-w-0"><span className="block text-sm font-semibold">{r.k}{r.free === 0 && r.k !== role ? " · Ocupado" : ""}</span><span className={`block text-xs ${role === r.k ? "opacity-80" : "text-muted-foreground"}`}>{r.d}</span></span>
               </button>
             ))}
           </div>

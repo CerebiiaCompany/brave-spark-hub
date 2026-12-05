@@ -14,3 +14,4 @@
 - Pure rules (levels, council role permissions, budget validation) live in `src/lib/progress.ts` with tests in `src/test/`; run `bunx vitest run`.
 - Formación keeps the open course and route filter in the URL (`?curso=`, `?ruta=`) so other modules can deep-link.
 - Concejo room: sample attendees and seat geometry are pure functions in `src/lib/council.ts`; the live simulation (timers, feed, votes) stays in the route so a room's data never depends on render timing.
+- Concejo lobby: room data lives in `src/lib/council-rooms.ts`, join/seat rules are pure functions in `src/lib/council.ts`, and the lobby's tab, filters and open room live in the URL (`?vista=`, `?q=`, `?tipo=`, `?estado=`, `?ingreso=`, `?sala=`) so rooms can be deep-linked.

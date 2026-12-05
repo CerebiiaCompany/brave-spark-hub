@@ -10,6 +10,7 @@
 - [x] Revisión responsive integral en celular, tableta y escritorio
 - [x] Revisión de flujos reales en cada módulo (progreso y XP compartidos, Concejo con turnos y cierre, entregables en Incubadora y Retos, postulaciones, perfil editable)
 - [x] Sala interactiva del Concejo: hemiciclo con asistentes, actividad en vivo, votación nominal, misiones y ranking
-- [x] Flujo inicial del Concejo: selección de sala, ficha guiada, elección de rol y confirmación antes de entrar
+- [x] Ingreso al Concejo: directorio de salas con filtros, IDs y administradores, ficha con roles y programación, solicitud de ingreso, «Mis salas» y entrada a la sala
 - [ ] Guardado permanente y cuentas reales (requiere activar Lovable Cloud; hoy el avance se pierde al recargar)
+- [ ] Vista del administrador de sala para aprobar solicitudes y asignar roles (hoy la aprobación es simulada)
 - [ ] Comunidad, calendario, bienvenida inicial y herramientas de administración

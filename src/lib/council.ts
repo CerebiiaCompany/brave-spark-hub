@@ -3,8 +3,13 @@ import type { CouncilRole } from "@/lib/progress";
 
 export type Lean = "yes" | "no" | "abstain";
 export type Person = { n: string; role: CouncilRole; bancada: number; lean: Lean };
+export type RoomAccess = "libre" | "aprobacion";
+export type RoomSession = { label: string; when: string; state: "Realizada" | "En curso" | "Programada" };
 export type CouncilRoom = {
   id: string; name: string; type: string; live: boolean; when: string; members: number; xp: number; speakSecs: number;
+  /** Directorio: ID visible, territorio, forma de ingreso, cupo total, administradores, roles únicos ya ocupados y programación. */
+  code: string; territory: string; access: RoomAccess; capacity: number;
+  admins: { n: string; cargo: string }[]; taken: CouncilRole[]; schedule: RoomSession[];
   bill: { title: string; summary: string; author: string; objective: string; duration: string; rules: string[]; yes: number; no: number; abstain: number };
   agenda: string[];
   bench: { n: string; s: string; t: string }[];
@@ -19,9 +24,44 @@ export const COUNCIL_ROLE_INFO: { k: CouncilRole; d: string; icon: string }[] = 
   { k: "Veedor/a ciudadano", d: "Observa el cumplimiento de las reglas y entrega un informe.", icon: "👁️" },
 ];
 
-/** La sala solo se abre después de leer la ficha y elegir explícitamente un rol. */
-export function canEnterCouncil(read: boolean, role: CouncilRole | null) {
-  return read && role !== null;
+export type Membership = { status: "pendiente" | "miembro"; role: CouncilRole; by: "admin" | "solicitud" };
+export const MIN_MOTIVATION = 20;
+
+/** Cupos por rol: los concejales ocupan las curules libres; cada rol de la mesa tiene un solo puesto. */
+export function roleSeats(room: Pick<CouncilRoom, "capacity" | "members" | "taken">) {
+  return COUNCIL_ROLE_INFO.map((info) => ({
+    ...info,
+    free: info.k === "Concejal" ? Math.max(0, room.capacity - room.members) : room.taken.includes(info.k) ? 0 : 1,
+  }));
+}
+
+export function freeSeats(room: Pick<CouncilRoom, "capacity" | "members" | "taken">) {
+  return roleSeats(room).reduce((sum, seat) => sum + seat.free, 0);
+}
+
+/** Solicitud de ingreso: exige leer la ficha y un rol con cupo; las salas con aprobación piden motivación y quedan en revisión. */
+export function requestJoin(
+  room: Pick<CouncilRoom, "capacity" | "members" | "taken" | "access">,
+  current: Membership | undefined,
+  input: { role: CouncilRole | null; read: boolean; note: string },
+): { ok: true; membership: Membership } | { ok: false; error: string } {
+  if (current) return { ok: false, error: current.status === "miembro" ? "Ya haces parte de esta sala." : "Ya tienes una solicitud en revisión." };
+  if (freeSeats(room) === 0) return { ok: false, error: "Esta sala no tiene cupos disponibles." };
+  if (!input.role) return { ok: false, error: "Elige un rol disponible." };
+  if (!roleSeats(room).some((seat) => seat.k === input.role && seat.free > 0)) return { ok: false, error: "Ese rol ya está ocupado en esta sala." };
+  if (!input.read) return { ok: false, error: "Confirma que leíste la ficha de la actividad." };
+  if (room.access === "aprobacion" && input.note.trim().length < MIN_MOTIVATION) return { ok: false, error: `Cuéntale al administrador por qué quieres participar (mínimo ${MIN_MOTIVATION} caracteres).` };
+  return { ok: true, membership: { status: room.access === "libre" ? "miembro" : "pendiente", role: input.role, by: "solicitud" } };
+}
+
+/** Solo se entra a la sala simulada con el ingreso asignado o aprobado. */
+export function canEnterRoom(membership: Membership | undefined) {
+  return membership?.status === "miembro";
+}
+
+/** Próxima sesión pendiente de la programación (o la última si todas se realizaron). */
+export function nextSession(room: Pick<CouncilRoom, "schedule">) {
+  return room.schedule.find((item) => item.state !== "Realizada") ?? room.schedule[room.schedule.length - 1];
 }
 
 export const BANCADAS = [
