@@ -3,6 +3,26 @@ import type { CouncilRole } from "@/lib/progress";
 
 export type Lean = "yes" | "no" | "abstain";
 export type Person = { n: string; role: CouncilRole; bancada: number; lean: Lean };
+export type CouncilRoom = {
+  id: string; name: string; type: string; live: boolean; when: string; members: number; xp: number; speakSecs: number;
+  bill: { title: string; summary: string; author: string; objective: string; duration: string; rules: string[]; yes: number; no: number; abstain: number };
+  agenda: string[];
+  bench: { n: string; s: string; t: string }[];
+  seed: { n: string; s: string; t: string; likes: number }[];
+};
+
+export const COUNCIL_ROLE_INFO: { k: CouncilRole; d: string; icon: string }[] = [
+  { k: "Concejal", d: "Presenta argumentos, escucha a las bancadas y vota.", icon: "🗳️" },
+  { k: "Presidente/a", d: "Modera, concede la palabra, dirige la agenda y vota.", icon: "🔨" },
+  { k: "Secretario/a", d: "Lleva el orden del día y entrega el acta; no vota.", icon: "📜" },
+  { k: "Ponente", d: "Defiende el proyecto, responde al debate y vota.", icon: "🎤" },
+  { k: "Veedor/a ciudadano", d: "Observa el cumplimiento de las reglas y entrega un informe.", icon: "👁️" },
+];
+
+/** La sala solo se abre después de leer la ficha y elegir explícitamente un rol. */
+export function canEnterCouncil(read: boolean, role: CouncilRole | null) {
+  return read && role !== null;
+}
 
 export const BANCADAS = [
   { name: "Juvenil Norte", ring: "border-bright", dot: "bg-bright" },

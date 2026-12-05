@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { buildRoster, hemicycle, MESA_ROLES } from "@/lib/council";
+import { buildRoster, canEnterCouncil, hemicycle, MESA_ROLES } from "@/lib/council";
+
+describe("preparación del Concejo", () => {
+  it("exige leer la ficha y elegir un rol antes de abrir la simulación", () => {
+    expect(canEnterCouncil(false, null)).toBe(false);
+    expect(canEnterCouncil(true, null)).toBe(false);
+    expect(canEnterCouncil(false, "Concejal")).toBe(false);
+    expect(canEnterCouncil(true, "Concejal")).toBe(true);
+  });
+});
 
 describe("sala del Concejo", () => {
   it("el hemiciclo tiene una curul por concejal y todas caben en la sala", () => {

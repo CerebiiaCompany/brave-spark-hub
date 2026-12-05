@@ -5,9 +5,10 @@ import { Play, Pause, RotateCcw, Hand, Users, Trophy, Gavel, FileText, CalendarD
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader, Panel, Chip, PrimaryBtn, GhostBtn } from "@/components/ui-kit";
+import { CouncilOnboarding } from "@/components/council-onboarding";
 import { useApp } from "@/lib/app-store";
 import { councilCan, initials, type CouncilRole } from "@/lib/progress";
-import { BANCADAS, MESA_ROLES, buildRoster, hemicycle, type Lean, type Person } from "@/lib/council";
+import { BANCADAS, COUNCIL_ROLE_INFO, MESA_ROLES, buildRoster, canEnterCouncil, hemicycle, type CouncilRoom, type Lean, type Person } from "@/lib/council";
 
 export const Route = createFileRoute("/app/congreso")({
   head: () => ({
@@ -23,14 +24,7 @@ export const Route = createFileRoute("/app/congreso")({
 });
 
 type Speech = { n: string; s: string; t: string; likes: number; liked: boolean };
-type Room = {
-  id: string; name: string; type: string; live: boolean; when: string; members: number; xp: number; speakSecs: number;
-  bill: { title: string; summary: string; author: string; objective: string; duration: string; rules: string[]; yes: number; no: number; abstain: number };
-  agenda: string[];
-  /** Concejales simulados que piden la palabra, con lo que dirán. */
-  bench: { n: string; s: string; t: string }[];
-  seed: { n: string; s: string; t: string; likes: number }[];
-};
+type Room = CouncilRoom;
 
 const rooms: Room[] = [
   { id: "c1", name: "Sala Plenaria Cúcuta", type: "Concejo municipal", live: true, when: "En sesión ahora", members: 28, xp: 150, speakSecs: 180,
@@ -59,13 +53,7 @@ const rooms: Room[] = [
     agenda: ["Llamado a lista", "Ponencia", "Debate", "Votación", "Cierre"], bench: [], seed: [] },
 ];
 
-const roles: { k: CouncilRole; d: string; icon: string }[] = [
-  { k: "Concejal", d: "Debate y vota", icon: "🗳️" },
-  { k: "Presidente/a", d: "Modera, da la palabra y vota", icon: "🔨" },
-  { k: "Secretario/a", d: "Lleva el orden del día y el acta", icon: "📜" },
-  { k: "Ponente", d: "Defiende el proyecto y vota", icon: "🎤" },
-  { k: "Veedor/a ciudadano", d: "Observa y entrega un informe", icon: "👁️" },
-];
+const roles = COUNCIL_ROLE_INFO;
 
 const rosters = Object.fromEntries(rooms.map((r, i) => [r.id, buildRoster([...r.seed, ...r.bench], r.members, r.bill, i)]));
 
@@ -130,6 +118,10 @@ function Avatar({ name, label, ring, fill, speaking, hand, fx, selected, onClick
 function Congreso() {
   const app = useApp();
   const [roomId, setRoomId] = useState(rooms[0]!.id);
+  const [entered, setEntered] = useState(false);
+  const [prepStep, setPrepStep] = useState(0);
+  const [readBrief, setReadBrief] = useState(false);
+  const [prepRole, setPrepRole] = useState<CouncilRole | null>(null);
   const room = rooms.find((r) => r.id === roomId)!;
   const roster = rosters[roomId]!;
   const [sessions, setSessions] = useState<Record<string, Session>>(() => Object.fromEntries(rooms.map((r) => [r.id, newSession(r)])));
@@ -161,11 +153,11 @@ function Congreso() {
   const debateIdx = room.agenda.indexOf("Debate");
   const voteIdx = room.agenda.indexOf("Votación");
   const closeIdx = room.agenda.length - 1;
-  const active = room.live && !s.closed;
+  const active = entered && room.live && !s.closed;
   const inDebate = active && s.step === debateIdx;
   const inVote = active && s.step === voteIdx;
   const myTurn = s.speaker === "Tú";
-  const showVotes = room.live && s.step >= voteIdx;
+  const showVotes = entered && room.live && s.step >= voteIdx;
 
   // Asistentes: si asumes un rol de la mesa, ocupas el puesto de quien lo tenía.
   const present = useMemo(() => roster.filter((p) => p.role === "Concejal" || p.role !== role), [roster, role]);
@@ -186,7 +178,29 @@ function Congreso() {
 
   const selectRoom = (id: string) => {
     const r = rooms.find((x) => x.id === id)!;
-    setRoomId(id); setRunning(false); setTime(r.speakSecs); setText(""); setReport(""); setSel(null);
+    setRoomId(id); setEntered(false); setPrepStep(0); setReadBrief(false); setPrepRole(null);
+    setRunning(false); setPaused(false); setTime(r.speakSecs); setText(""); setReport(""); setSel(null);
+  };
+
+  const enterRoom = () => {
+    if (!canEnterCouncil(readBrief, prepRole)) return;
+    setEntered(true); setPaused(false);
+    app.note(`Preparación completada para ${room.name} como ${prepRole}`);
+    toast.success(`Todo listo: entras como ${prepRole}`);
+  };
+
+  const reserveSeat = () => {
+    if (!canEnterCouncil(readBrief, prepRole)) return;
+    if (!s.enrolled) {
+      patch({ enrolled: true });
+      app.note(`Inscripción a ${room.name} (${room.when})`);
+      toast.success(`Curul reservada como ${prepRole}. Te avisaremos antes de iniciar.`);
+    }
+    setEntered(true); setPaused(true);
+  };
+
+  const backToPrep = () => {
+    setEntered(false); setPaused(true); setRunning(false); setPrepStep(0); setSel(null);
   };
 
   // Quien prefiere menos movimiento entra con la sala en pausa.
@@ -397,40 +411,35 @@ function Congreso() {
     };
   };
 
+  if (!entered) {
+    return (
+      <CouncilOnboarding
+        rooms={rooms} room={room} step={prepStep} setStep={setPrepStep}
+        onSelectRoom={selectRoom} role={prepRole}
+        onRole={(nextRole) => { setPrepRole(nextRole); setRole(nextRole); }}
+        read={readBrief} onRead={setReadBrief} enrolled={s.enrolled}
+        onEnter={enterRoom} onEnroll={reserveSeat}
+      />
+    );
+  }
+
   return (
     <div>
-      <PageHeader eyebrow="Democracia en acción" title="Concejo Simulado" desc="Entra a la sala, asume un rol, pide la palabra, debate con tiempo y vota mientras la sesión avanza en vivo."
+      <PageHeader eyebrow="Democracia en acción" title={room.name} desc={`Estás participando como ${role}. La actividad solo avanza mientras estés dentro de la sala.`}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Chip tone="gold">🏆 {xp} XP en sesión</Chip>
+            <GhostBtn onClick={backToPrep}>Guía y salas</GhostBtn>
             <GhostBtn disabled={s.closed} onClick={() => setRoleOpen(true)}>{roles.find((r) => r.k === role)?.icon} Rol: {role} · Cambiar</GhostBtn>
           </div>
         } />
-
-      {/* Salas */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        {rooms.map((r) => {
-          const rs = sessions[r.id]!;
-          return (
-            <button key={r.id} onClick={() => selectRoom(r.id)} aria-pressed={r.id === roomId}
-              className={`rounded-2xl border p-3 text-left transition ${r.id === roomId ? "border-primary bg-accent ring-2 ring-primary/30" : "bg-card hover:bg-accent/50"}`}>
-              <div className="flex items-center justify-between gap-2">
-                <Chip tone={rs.closed ? "success" : r.live ? "coral" : "warning"}>{rs.closed ? "✓ Finalizada" : r.live ? "● En vivo" : "Programada"}</Chip>
-                <span className="flex items-center gap-1 text-xs text-muted-foreground"><Users className="h-3.5 w-3.5" />{r.members}</span>
-              </div>
-              <p className="mt-2 font-bold">{r.name}</p>
-              <p className="text-xs text-muted-foreground">{r.type} · {r.when} · +{r.xp} XP</p>
-            </button>
-          );
-        })}
-      </div>
 
       {/* Sala programada */}
       {!room.live && (
         <Panel className="mt-6 border-warning/40 bg-warning/10">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <div className="min-w-0"><p className="flex items-center gap-2 font-bold"><CalendarDays className="h-4 w-4 shrink-0" />Esta sesión inicia el {room.when.toLowerCase()}</p><p className="mt-1 text-sm text-muted-foreground">Inscríbete para reservar tu curul. Mientras tanto puedes recorrer la sala, leer la ficha y preparar tus argumentos.</p></div>
-            <PrimaryBtn disabled={s.enrolled} onClick={() => { patch({ enrolled: true }); app.note(`Inscripción a ${room.name} (${room.when})`); toast.success(`Curul reservada como ${role}. Te avisaremos antes de iniciar.`); }}>{s.enrolled ? <><CheckCircle2 className="h-4 w-4" />Inscrito/a</> : "Inscribirme"}</PrimaryBtn>
+            <PrimaryBtn disabled={s.enrolled} onClick={reserveSeat}>{s.enrolled ? <><CheckCircle2 className="h-4 w-4" />Inscrito/a</> : "Inscribirme"}</PrimaryBtn>
           </div>
         </Panel>
       )}
@@ -449,7 +458,7 @@ function Congreso() {
             </div>
           )}
           {s.report && <p className="mt-3 text-sm font-semibold text-success">✓ Documento entregado a la mesa directiva.</p>}
-          <GhostBtn className="mt-4 w-full sm:w-auto" onClick={() => { setSessions({ ...sessions, [roomId]: newSession(room) }); setTime(room.speakSecs); setSel(null); }}><RotateCcw className="h-4 w-4" />Repetir la simulación</GhostBtn>
+          <GhostBtn className="mt-4 w-full sm:w-auto" onClick={() => { setSessions({ ...sessions, [roomId]: newSession(room) }); setTime(room.speakSecs); setSel(null); setReadBrief(false); setPrepRole(null); backToPrep(); }}><RotateCcw className="h-4 w-4" />Preparar otra simulación</GhostBtn>
         </Panel>
       )}
 
