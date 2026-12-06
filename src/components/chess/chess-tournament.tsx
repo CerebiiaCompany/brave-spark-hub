@@ -1,12 +1,11 @@
 // Campeonato de ajedrez: pantalla de un campeonato (inscripción, mis partidas, clasificatorios, llaves y reglas).
-import { useState } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
-import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, ArrowRight, Check, Copy, Eye, Radio, Swords, Trophy, UserPlus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Eye, Radio, Swords, Trophy, UserPlus } from "lucide-react";
 import { Chip, GhostBtn, Panel, PrimaryBtn } from "@/components/ui-kit";
-import { useAuth } from "@/lib/auth";
-import { useChessTournament, type MatchLite, type Names, type TournamentData } from "@/lib/chess-data";
-import { joinChessTournament, leaveChessTournament } from "@/lib/chess.functions";
+import type { MatchLite, Names, TournamentData } from "@/lib/chess-data";
+import { ME, joinTournament, leaveTournament, nextBot, type DemoOut } from "@/lib/chess-demo";
+import { useChessDemo } from "@/lib/chess-demo-hooks";
 import { ABSENCE_MS, CLOCK_MS, PHASE_LABEL, QUALIFY, REASON_LABEL, knockoutWinner, standings, type Phase, type Result, type TMatch } from "@/lib/chess-tournament";
 import { initials } from "@/lib/progress";
 import { STATUS_CHIP } from "@/components/chess/chess-lobby";
@@ -157,22 +156,34 @@ function RulesView({ size }: { size: number }) {
     `Clasifican los ${QUALIFY} primeros de cada grupo${size === 8 ? "; en semifinales, el primero de un grupo enfrenta al segundo del otro" : " y juegan la final"}.`,
     "En eliminación directa no hay empate: si la partida termina en tablas, avanza quien jugó con negras.",
     "Puedes ofrecer tablas o rendirte en cualquier momento. Todas las jugadas las valida la plataforma.",
+    "En esta demostración los rivales son simulados: sus partidas entre sí se resuelven cuando terminas la tuya de esa fecha.",
   ];
   return <Panel><h3 className="text-lg font-bold">Reglas del campeonato</h3><ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">{rules.map((r) => <li key={r}>{r}</li>)}</ol></Panel>;
 }
 
 export function ChessTournament({ id, vista, onBack, onVista, onMatch }: { id: string; vista: string | undefined; onBack: () => void; onVista: (v: string) => void; onMatch: (matchId: string) => void }) {
-  const { user } = useAuth();
-  const query = useChessTournament(id, Boolean(user));
-  const join = useServerFn(joinChessTournament);
-  const leave = useServerFn(leaveChessTournament);
-  const [busy, setBusy] = useState(false);
-  if (!user) return null;
+  const demo = useChessDemo();
+  const user = demo.user;
+  const found = demo.state.tournaments.find((x) => x.id === id);
+  const count = demo.state.entries.filter((e) => e.tournament_id === id).length;
+  const joined = demo.state.entries.some((e) => e.tournament_id === id && e.user_id === ME);
+  const filling = found?.status === "inscripcion" && joined && count < (found?.size ?? 0);
+  const run = demo.run;
+  // Demostración: tras inscribirse, los cupos libres se llenan con rivales simulados.
+  useEffect(() => {
+    if (!filling) return;
+    const timer = setTimeout(() => { run((s, now) => { const bot = nextBot(s, id); return bot ? joinTournament(s, id, bot, now, Math.random) : { state: s }; }); }, 1300);
+    return () => clearTimeout(timer);
+  }, [filling, count, id, run]);
+
   const back = <GhostBtn onClick={onBack}><ArrowLeft className="h-4 w-4" />Volver a los campeonatos</GhostBtn>;
-  if (query.isLoading) return <div>{back}<Panel className="mt-4"><p className="text-sm text-muted-foreground">Cargando campeonato…</p></Panel></div>;
-  if (query.isError) return <div>{back}<Panel className="mt-4"><p role="alert" className="text-sm text-coral">No se pudo cargar el campeonato.</p><GhostBtn className="mt-3" onClick={() => { void query.refetch(); }}>Reintentar</GhostBtn></Panel></div>;
-  const d = query.data;
-  if (!d) return <div>{back}<Panel className="mt-4"><p className="text-sm">Este campeonato no existe o fue eliminado.</p></Panel></div>;
+  if (!found) return <div>{back}<Panel className="mt-4"><p className="text-sm">Este campeonato no existe o fue eliminado.</p></Panel></div>;
+  const d: TournamentData = {
+    tournament: found, names: demo.names,
+    entries: demo.state.entries.filter((e) => e.tournament_id === id).sort((x, y) => x.joined_at.localeCompare(y.joined_at)),
+    matches: demo.state.matches.filter((m) => m.tournament_id === id).sort((x, y) => x.slot - y.slot),
+  };
+  const busy = false;
 
   const t = d.tournament;
   const tab = TABS.some(([k]) => k === vista) ? vista : "resumen";
@@ -181,10 +192,9 @@ export function ChessTournament({ id, vista, onBack, onVista, onMatch }: { id: s
   const myGames = d.matches.filter((m) => (m.white_id === user.id || m.black_id === user.id) && m.status !== "terminada");
   const live = d.matches.filter((m) => m.status === "en_juego" && m.white_id !== user.id && m.black_id !== user.id);
   const champion = t.champion_id ? d.names[t.champion_id] : null;
-  const act = async (fn: () => Promise<{ ok: true; id?: string } | { ok: false; error: string }>, okText: string, after?: () => void) => {
-    setBusy(true);
-    try { const res = await fn(); if (res.ok) { toast.success(okText); after?.(); } else toast.error(res.error); } catch { toast.error("No se pudo completar la acción"); }
-    setBusy(false);
+  const act = (fn: (s: Parameters<Parameters<typeof run>[0]>[0], now: number) => DemoOut, okText: string) => {
+    const res = run(fn);
+    if (res.error) toast.error(res.error); else toast.success(okText);
   };
 
   return (
@@ -213,12 +223,11 @@ export function ChessTournament({ id, vista, onBack, onVista, onMatch }: { id: s
               {t.status === "inscripcion" && (
                 <Panel>
                   <h2 className="flex items-center gap-2 text-lg font-bold"><UserPlus className="h-5 w-5 text-primary" />Inscripción</h2>
-                  <p className="mt-1 text-sm text-muted-foreground" role="status">{d.entries.length} de {t.size} inscritos. {t.size - d.entries.length === 1 ? "Falta 1 jugador" : `Faltan ${t.size - d.entries.length} jugadores`} para sortear los grupos y empezar.</p>
+                  <p className="mt-1 text-sm text-muted-foreground" role="status">{d.entries.length} de {t.size} inscritos. {t.size - d.entries.length === 1 ? "Falta 1 jugador" : `Faltan ${t.size - d.entries.length} jugadores`} para sortear los grupos y empezar.{inside ? " Los cupos libres se están llenando con rivales simulados…" : " Al inscribirte, los cupos libres se llenan con rivales simulados."}</p>
                   <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">
                     {inside
-                      ? <GhostBtn disabled={busy} onClick={() => { void act(() => leave({ data: { tournamentId: id } }), "Te retiraste del campeonato", d.entries.length <= 1 ? onBack : undefined); }}>Retirarme</GhostBtn>
-                      : <PrimaryBtn disabled={busy} onClick={() => { void act(() => join({ data: { tournamentId: id } }), "Quedaste inscrito"); }}>Inscribirme</PrimaryBtn>}
-                    <GhostBtn onClick={() => { void navigator.clipboard.writeText(window.location.href).then(() => toast.success("Enlace copiado: compártelo para completar el cupo"), () => toast.error("No se pudo copiar el enlace")); }}><Copy className="h-4 w-4" />Copiar enlace de invitación</GhostBtn>
+                      ? <GhostBtn disabled={busy} onClick={() => act((s) => leaveTournament(s, id), "Te retiraste del campeonato")}>Retirarme</GhostBtn>
+                      : <PrimaryBtn disabled={busy} onClick={() => act((s, now) => joinTournament(s, id, ME, now, Math.random), "Quedaste inscrito")}>Inscribirme</PrimaryBtn>}
                   </div>
                 </Panel>
               )}

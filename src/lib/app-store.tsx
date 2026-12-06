@@ -5,6 +5,7 @@ import { levelFor } from "@/lib/progress";
 import type { CouncilRoom, JoinRequest, Membership } from "@/lib/council";
 import { GOV_ACTIVITIES, type GovManaged, type GovRun } from "@/lib/government";
 import { COUNCIL_ROOMS, SAMPLE_REQUESTS } from "@/lib/council-rooms";
+import { initialChessDemo, type ChessDemo } from "@/lib/chess-demo";
 
 export type CommunityProject = (typeof projects)[number];
 export type ChallengeWork = { answers: string[]; submitted: boolean };
@@ -28,6 +29,8 @@ type AppState = {
   gov: Record<string, GovRun>;
   /** Laboratorio de Gobierno: actividades (las de muestra y las que cree el administrador). */
   govActs: GovManaged[];
+  /** Campeonato de ajedrez en modo demostración (campeonatos, inscritos y partidas). */
+  chess: ChessDemo;
 };
 
 const initialState: AppState = {
@@ -48,6 +51,7 @@ const initialState: AppState = {
   },
   gov: {},
   govActs: GOV_ACTIVITIES.map((a) => ({ ...a, published: true })),
+  chess: initialChessDemo(),
 };
 
 type Ctx = AppState & {

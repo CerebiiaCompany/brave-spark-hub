@@ -1,15 +1,15 @@
-// Campeonato de ajedrez: partida en vivo entre dos jóvenes (sala de espera, tablero, relojes, tablas, rendición y resultado).
+// Campeonato de ajedrez: partida contra un rival simulado (sala de espera, tablero, relojes, tablas, rendición y resultado).
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ClientOnly } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { Chess } from "chess.js";
 import { ArrowLeft, Clock, Eye, Flag, Handshake, Trophy } from "lucide-react";
 import { Chip, GhostBtn, Panel, PrimaryBtn } from "@/components/ui-kit";
-import { useAuth } from "@/lib/auth";
 import { useApp } from "@/lib/app-store";
-import { useChessMatch, type MatchRow } from "@/lib/chess-data";
-import { chessMatchAction } from "@/lib/chess.functions";
+import { advantage, botMove, levelFor } from "@/lib/chess-ai";
+import type { MatchRow } from "@/lib/chess-data";
+import { MY_RATING, claim, drawAction, playMove, readyUp, resign, type ChessDemo, type DemoOut } from "@/lib/chess-demo";
+import { useChessDemo } from "@/lib/chess-demo-hooks";
 import { ABSENCE_MS, PHASE_LABEL, REASON_LABEL, clocksAt, formatClock, type Phase } from "@/lib/chess-tournament";
 import { initials } from "@/lib/progress";
 import type { BoardMove } from "@/components/chess/chess-board";
@@ -53,17 +53,18 @@ function resultText(m: MatchRow, names: Record<string, string>) {
 }
 
 export function ChessMatch({ id, onBack }: { id: string; onBack: (tournamentId?: string) => void }) {
-  const { user } = useAuth();
+  const demo = useChessDemo();
+  const user = demo.user;
   const app = useApp();
-  const query = useChessMatch(id, Boolean(user));
-  const act = useServerFn(chessMatchAction);
+  const run = demo.run;
   const [now, setNow] = useState(() => Date.now());
-  const [busy, setBusy] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
   const claimed = useRef<string>("");
   const seenStatus = useRef<string | null>(null);
-  const m = query.data?.match;
-  const names = query.data?.names ?? {};
+  const m = demo.state.matches.find((x) => x.id === id);
+  const names = demo.names;
+  const tournamentName = demo.state.tournaments.find((t) => t.id === m?.tournament_id)?.name ?? "Campeonato";
+  const busy = false;
 
   useEffect(() => {
     if (!m || m.status === "terminada") return;
@@ -73,22 +74,54 @@ export function ChessMatch({ id, onBack }: { id: string; onBack: (tournamentId?:
 
   const side = m && user ? (m.white_id === user.id ? "w" : m.black_id === user.id ? "b" : null) : null;
   const clocks = m ? clocksAt(m, now) : { white: 0, black: 0 };
-  const send = async (data: NonNullable<Parameters<typeof act>[0]>["data"], okText?: string) => {
-    setBusy(true);
-    try { const res = await act({ data }); if (!res.ok) { toast.error(res.error); void query.refresh(); } else if (okText) toast.success(okText); }
-    catch { toast.error("No se pudo completar la acción"); void query.refresh(); }
-    setBusy(false);
+  const send = (fn: (s: ChessDemo, now: number) => DemoOut, okText?: string) => {
+    const res = run(fn);
+    if (res.error) toast.error(res.error); else if (okText) toast.success(okText);
   };
+  const rival = m && side ? (side === "w" ? m.black_id : m.white_id) : null;
+  const rivalLevel = levelFor(rival ? demo.state.ratings[rival] ?? MY_RATING : MY_RATING);
+  const myReadyAt = m && side ? (side === "w" ? m.white_ready_at : m.black_ready_at) : null;
 
-  // Tiempo agotado: cualquiera de los dos jugadores avisa al servidor, que lo comprueba con su propio reloj.
+  // Tiempo agotado: se cierra la partida en cuanto un reloj llega a cero.
   useEffect(() => {
     if (!m || !side || m.status !== "en_juego") return;
     const key = `${m.id}-${m.ply}`;
     if ((clocks.white <= 0 || clocks.black <= 0) && claimed.current !== key) {
       claimed.current = key;
-      void act({ data: { action: "claim", matchId: m.id } }).then(() => query.refresh(), () => undefined);
+      run((s, at) => claim(s, m.id, user.id, at, Math.random));
     }
   });
+
+  // Rival simulado: se presenta poco después que el jugador…
+  useEffect(() => {
+    if (!m || !rival || m.status !== "pendiente" || !myReadyAt) return;
+    const timer = setTimeout(() => { run((s, at) => readyUp(s, m.id, rival, at)); }, 1200);
+    return () => clearTimeout(timer);
+  }, [m?.id, m?.status, myReadyAt, rival, run]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // …piensa y mueve cuando es su turno…
+  const rivalToMove = Boolean(m && rival && m.status === "en_juego" && (m.ply % 2 === 0 ? "w" : "b") !== side);
+  useEffect(() => {
+    if (!m || !rival || !rivalToMove) return;
+    const timer = setTimeout(() => {
+      const move = botMove(m.fen, rivalLevel);
+      if (move) run((s, at) => playMove(s, m.id, rival, move, at, Math.random));
+    }, 600 + Math.random() * 1000);
+    return () => clearTimeout(timer);
+  }, [m?.id, m?.ply, rivalToMove, rival, rivalLevel, run]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // …y responde a una oferta de tablas: acepta si va peor, o si la partida está igualada y avanzada.
+  const offered = Boolean(m && m.status === "en_juego" && m.draw_offer_by === user.id);
+  useEffect(() => {
+    if (!m || !rival || !offered) return;
+    const timer = setTimeout(() => {
+      const mine = advantage(m.fen) * ((m.ply % 2 === 0 ? "w" : "b") === side ? 1 : -1);
+      const accept = mine >= 1.5 || (m.ply >= 60 && Math.abs(mine) < 0.5);
+      const res = run((s, at) => (s.matches.find((x) => x.id === m.id)?.draw_offer_by === user.id ? drawAction(s, m.id, rival, accept ? "accept" : "decline", at, Math.random) : { state: s }));
+      if (!res.error && !accept) toast(`${names[rival] ?? "Tu rival"} rechazó las tablas`);
+    }, 1400);
+    return () => clearTimeout(timer);
+  }, [m?.id, offered, rival]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // XP y aviso cuando la partida termina mientras el jugador la está viendo.
   useEffect(() => {
@@ -108,10 +141,7 @@ export function ChessMatch({ id, onBack }: { id: string; onBack: (tournamentId?:
     return { check: game.isCheck(), mat: material(m?.fen ?? START) };
   }, [m?.fen]);
 
-  if (!user) return null;
   const back = <GhostBtn onClick={() => onBack(m?.tournament_id)}><ArrowLeft className="h-4 w-4" />Volver al campeonato</GhostBtn>;
-  if (query.isLoading) return <div>{back}<Panel className="mt-4"><p className="text-sm text-muted-foreground">Cargando partida…</p></Panel></div>;
-  if (query.isError) return <div>{back}<Panel className="mt-4"><p role="alert" className="text-sm text-coral">No se pudo cargar la partida.</p><GhostBtn className="mt-3" onClick={() => { void query.refetch(); }}>Reintentar</GhostBtn></Panel></div>;
   if (!m) return <div>{back}<Panel className="mt-4"><p className="text-sm">Esta partida no existe.</p></Panel></div>;
 
   const whiteToMove = m.ply % 2 === 0;
@@ -129,7 +159,7 @@ export function ChessMatch({ id, onBack }: { id: string; onBack: (tournamentId?:
   const myOffer = m.draw_offer_by === user.id;
   const pairs: [string, string | undefined][] = [];
   for (let i = 0; i < m.moves.length; i += 2) pairs.push([m.moves[i] ?? "", m.moves[i + 1]]);
-  const onMove = (move: BoardMove) => { void send({ action: "move", matchId: m.id, from: move.from, to: move.to, ...(move.promotion ? { promotion: move.promotion } : {}) }); };
+  const onMove = (move: BoardMove) => send((s, at) => playMove(s, m.id, user.id, move, at, Math.random));
 
   return (
     <div>
@@ -137,10 +167,10 @@ export function ChessMatch({ id, onBack }: { id: string; onBack: (tournamentId?:
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Chip>{PHASE_LABEL[m.phase as Phase]}{m.phase === "grupos" ? ` · Grupo ${m.grp} · Fecha ${m.round}` : ""}</Chip>
         {!side && <Chip tone="violet"><Eye className="mr-1 h-3.5 w-3.5" />Espectador</Chip>}
-        {playing && <Chip tone="coral">En vivo</Chip>}
+        {playing && <Chip tone="coral">En juego</Chip>}
       </div>
       <h1 className="mt-2 break-words text-xl font-bold sm:text-2xl">{names[m.white_id] ?? "Jugador"} vs. {names[m.black_id] ?? "Jugador"}</h1>
-      <p className="text-sm text-muted-foreground">{query.data?.tournamentName}</p>
+      <p className="text-sm text-muted-foreground">{tournamentName}</p>
 
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
@@ -160,12 +190,12 @@ export function ChessMatch({ id, onBack }: { id: string; onBack: (tournamentId?:
                 <h2 className="text-lg font-bold">Sala de espera</h2>
                 {!myReady ? (
                   <><p className="mt-1 text-sm text-muted-foreground">La partida y los relojes empiezan cuando los dos jugadores estén listos. Juegas con {side === "w" ? "blancas" : "negras"}.</p>
-                    <PrimaryBtn className="mt-4 w-full" disabled={busy} onClick={() => { void send({ action: "ready", matchId: m.id }); }}>Estoy listo para jugar</PrimaryBtn></>
+                    <PrimaryBtn className="mt-4 w-full" disabled={busy} onClick={() => send((s, at) => readyUp(s, m.id, user.id, at))}>Estoy listo para jugar</PrimaryBtn></>
                 ) : (
                   <><p className="mt-1 text-sm" role="status">✓ Estás listo. {rivalReady ? "Empezando…" : "Esperando a tu rival…"}</p>
                     {!rivalReady && (waitLeft > 0
                       ? <p className="mt-2 text-xs text-muted-foreground">Si no se presenta, podrás reclamar la victoria en {formatClock(waitLeft)}.</p>
-                      : <PrimaryBtn className="mt-3 w-full" disabled={busy} onClick={() => { void send({ action: "claim", matchId: m.id }, "Ganaste por ausencia del rival"); }}>Reclamar victoria por ausencia</PrimaryBtn>)}</>
+                      : <PrimaryBtn className="mt-3 w-full" disabled={busy} onClick={() => send((s, at) => claim(s, m.id, user.id, at, Math.random), "Ganaste por ausencia del rival")}>Reclamar victoria por ausencia</PrimaryBtn>)}</>
                 )}
               </div>
             ) : <div><h2 className="text-lg font-bold">Partida por empezar</h2><p className="mt-1 text-sm text-muted-foreground">Empieza cuando los dos jugadores se presenten.</p></div>)}
@@ -173,18 +203,18 @@ export function ChessMatch({ id, onBack }: { id: string; onBack: (tournamentId?:
             {playing && (
               <div>
                 <h2 className="text-lg font-bold" role="status">{side ? (myTurn ? "Es tu turno" : "Turno de tu rival") : `Juegan las ${whiteToMove ? "blancas" : "negras"}`}{info.check ? " · ¡Jaque!" : ""}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{side ? (myTurn ? "Arrastra una pieza o tócala y luego toca la casilla de destino." : "Tu reloj está detenido mientras piensa.") : "Estás viendo la partida en vivo."}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{side ? (myTurn ? "Arrastra una pieza o tócala y luego toca la casilla de destino." : "Tu reloj está detenido mientras piensa.") : "Estás viendo la partida."}</p>
                 {side && (
                   <div className="mt-4 space-y-2">
                     {offerFromRival && (
                       <div className="rounded-xl bg-accent p-3" role="alert">
                         <p className="text-sm font-semibold">Tu rival te ofrece tablas</p>
-                        <div className="mt-2 grid grid-cols-2 gap-2"><PrimaryBtn disabled={busy} onClick={() => { void send({ action: "draw", matchId: m.id, draw: "accept" }); }}>Aceptar</PrimaryBtn><GhostBtn disabled={busy} onClick={() => { void send({ action: "draw", matchId: m.id, draw: "decline" }); }}>Rechazar</GhostBtn></div>
+                        <div className="mt-2 grid grid-cols-2 gap-2"><PrimaryBtn disabled={busy} onClick={() => send((s, at) => drawAction(s, m.id, user.id, "accept", at, Math.random))}>Aceptar</PrimaryBtn><GhostBtn disabled={busy} onClick={() => send((s, at) => drawAction(s, m.id, user.id, "decline", at, Math.random))}>Rechazar</GhostBtn></div>
                       </div>
                     )}
-                    {!offerFromRival && <GhostBtn className="w-full" disabled={busy} onClick={() => { void send({ action: "draw", matchId: m.id, draw: myOffer ? "decline" : "offer" }, myOffer ? "Retiraste la oferta" : "Oferta de tablas enviada"); }}><Handshake className="h-4 w-4" />{myOffer ? "Retirar oferta de tablas" : "Ofrecer tablas"}</GhostBtn>}
+                    {!offerFromRival && <GhostBtn className="w-full" disabled={busy} onClick={() => send((s, at) => drawAction(s, m.id, user.id, myOffer ? "decline" : "offer", at, Math.random), myOffer ? "Retiraste la oferta" : "Oferta de tablas enviada")}><Handshake className="h-4 w-4" />{myOffer ? "Retirar oferta de tablas" : "Ofrecer tablas"}</GhostBtn>}
                     {confirmResign
-                      ? <div className="rounded-xl bg-coral/10 p-3"><p className="text-sm font-semibold">¿Seguro que quieres rendirte?</p><div className="mt-2 grid grid-cols-2 gap-2"><GhostBtn disabled={busy} onClick={() => { setConfirmResign(false); void send({ action: "resign", matchId: m.id }); }}>Sí, rendirme</GhostBtn><GhostBtn onClick={() => setConfirmResign(false)}>Seguir jugando</GhostBtn></div></div>
+                      ? <div className="rounded-xl bg-coral/10 p-3"><p className="text-sm font-semibold">¿Seguro que quieres rendirte?</p><div className="mt-2 grid grid-cols-2 gap-2"><GhostBtn disabled={busy} onClick={() => { setConfirmResign(false); send((s, at) => resign(s, m.id, user.id, at, Math.random)); }}>Sí, rendirme</GhostBtn><GhostBtn onClick={() => setConfirmResign(false)}>Seguir jugando</GhostBtn></div></div>
                       : <GhostBtn className="w-full" onClick={() => setConfirmResign(true)}><Flag className="h-4 w-4" />Rendirme</GhostBtn>}
                   </div>
                 )}
@@ -204,7 +234,7 @@ export function ChessMatch({ id, onBack }: { id: string; onBack: (tournamentId?:
           <Panel>
             <h2 className="font-bold">Jugadas</h2>
             {pairs.length === 0
-              ? <p className="mt-2 text-sm text-muted-foreground">Aún no hay jugadas.</p>
+              ? <p className="mt-2 text-sm text-muted-foreground">{m.status === "terminada" && !side ? "Partida entre rivales simulados: en la demostración no se guardan sus jugadas." : "Aún no hay jugadas."}</p>
               : <ol className="mt-3 grid max-h-64 grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-1 overflow-y-auto pr-1 font-mono text-sm" aria-label="Lista de jugadas">
                   {pairs.map(([w, b], i) => <li key={i} className="contents"><span className="text-muted-foreground">{i + 1}.</span><span className={i === pairs.length - 1 && !b ? "font-bold text-primary" : ""}>{w}</span><span className={i === pairs.length - 1 && b ? "font-bold text-primary" : ""}>{b ?? ""}</span></li>)}
                 </ol>}

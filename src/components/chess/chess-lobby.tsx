@@ -1,15 +1,14 @@
-// Campeonato de ajedrez: bienvenida con inicio de sesión, lista de campeonatos y pantalla para crear uno.
+// Campeonato de ajedrez: portada, lista de campeonatos y pantalla para crear uno (modo demostración, sin cuentas).
 import { useState } from "react";
 import { toast } from "sonner";
-import { useServerFn } from "@tanstack/react-start";
-import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { ArrowLeft, ArrowRight, ChessKing, ChessKnight, ChessQueen, ChessRook, Plus, Swords, Trophy, Users } from "lucide-react";
-import { Bar, Chip, GhostBtn, PageHeader, Panel, PrimaryBtn } from "@/components/ui-kit";
-import { lovable } from "@/integrations/lovable";
-import { useAuth } from "@/lib/auth";
-import { useChessLobby, type LobbyItem } from "@/lib/chess-data";
-import { createChessTournament, joinChessTournament } from "@/lib/chess.functions";
+import { Bar, Chip, GhostBtn, Panel, PrimaryBtn } from "@/components/ui-kit";
+import type { TournamentRow } from "@/lib/chess-data";
+import { ME, createTournament, joinTournament } from "@/lib/chess-demo";
+import { useChessDemo } from "@/lib/chess-demo-hooks";
 import { CLOCK_MS, SIZES } from "@/lib/chess-tournament";
+
+type LobbyItem = TournamentRow & { players: string[] };
 
 export const STATUS_CHIP: Record<string, { label: string; tone: "accent" | "success" | "warning" | "gold" | "violet" }> = {
   inscripcion: { label: "Inscripciones abiertas", tone: "success" }, grupos: { label: "Clasificatorios", tone: "accent" },
@@ -31,45 +30,26 @@ function HeroArt() {
 }
 
 const FORMAT = [
-  ["Inscripción", "Entra a un campeonato de 4 u 8 jóvenes. Empieza cuando se llena el cupo."],
+  ["Inscripción", "Entra a un campeonato de 4 u 8 jugadores. Empieza cuando se llena el cupo."],
   ["Clasificatorios", "Grupos de 4: todos contra todos. Clasifican los dos primeros."],
   ["Semifinales y final", "Eliminación directa entre los clasificados hasta coronar al campeón."],
 ] as const;
 
-const GoogleLogo = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
-);
-
-export function ChessWelcome() {
-  const [busy, setBusy] = useState(false);
-  const signIn = async (provider: "google" | "lovable") => {
-    setBusy(true);
-    const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: window.location.origin });
-    if (result.error) toast.error("No se pudo iniciar sesión. Intenta de nuevo.");
-    setBusy(false);
-  };
-  const provider = "inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-[#747775] bg-white px-3 text-sm font-medium text-[#1F1F1F] transition hover:bg-[#f6f7f9] disabled:opacity-50 sm:w-64";
+function ChessHero({ onCreate }: { onCreate: () => void }) {
   return (
-    <div>
-      <div className="grid items-center gap-8 lg:grid-cols-[1.2fr_1fr]">
+    <div className="mb-8">
+      <div className="grid items-center gap-6 lg:grid-cols-[1.4fr_1fr]">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-widest text-primary">Juego en vivo</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">Demostración · rivales simulados</p>
           <h1 className="mt-2 text-3xl font-bold sm:text-4xl">Campeonato de Ajedrez</h1>
-          <p className="mt-3 max-w-xl text-muted-foreground">Juega en línea contra otros jóvenes del Centro: clasificatorios por grupos, llaves de eliminación y una gran final. Cada partida se juega en vivo, con reloj de {CLOCK_MS / 60000} minutos por jugador.</p>
-          <Panel className="mt-6">
-            <h2 className="font-bold">Entra con tu cuenta para jugar</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Necesitamos saber quién eres para inscribirte y guardar tus partidas.</p>
-            <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">
-              <button type="button" disabled={busy} onClick={() => { void signIn("google"); }} className={provider}><GoogleLogo />Continuar con Google</button>
-              <button type="button" disabled={busy} onClick={() => { void signIn("lovable"); }} className={provider}><LovableMark className="h-[18px] w-[18px]" />Continuar con Lovable</button>
-            </div>
-          </Panel>
+          <p className="mt-3 max-w-xl text-muted-foreground">Inscríbete en un campeonato, juega los clasificatorios por grupos y avanza por las llaves hasta la final. Cada partida tiene reloj de {CLOCK_MS / 60000} minutos por jugador.</p>
+          <PrimaryBtn className="mt-5 w-full sm:w-auto" onClick={onCreate}><Plus className="h-4 w-4" />Crear campeonato</PrimaryBtn>
         </div>
-        <div className="grid justify-items-center"><HeroArt /></div>
+        <div className="grid justify-items-center"><div className="w-full max-w-[16rem] lg:max-w-xs"><HeroArt /></div></div>
       </div>
-      <ol className="mt-8 grid gap-4 md:grid-cols-3">
+      <ol className="mt-6 grid gap-3 md:grid-cols-3">
         {FORMAT.map(([title, text], i) => (
-          <li key={title}><Panel className="h-full"><span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">{i + 1}</span><h3 className="mt-3 font-bold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{text}</p></Panel></li>
+          <li key={title}><Panel className="h-full"><span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground">{i + 1}</span><h2 className="mt-3 font-bold">{title}</h2><p className="mt-1 text-sm text-muted-foreground">{text}</p></Panel></li>
         ))}
       </ol>
     </div>
@@ -96,40 +76,29 @@ function TournamentCard({ t, me, champion, onOpen, onJoin, busy }: { t: LobbyIte
 }
 
 export function ChessLobby({ onOpen, onCreate }: { onOpen: (id: string) => void; onCreate: () => void }) {
-  const { user, signOut } = useAuth();
-  const lobby = useChessLobby(Boolean(user));
-  const join = useServerFn(joinChessTournament);
-  const [busy, setBusy] = useState(false);
-  if (!user) return null;
-  const items = lobby.data?.items ?? [];
-  const names = lobby.data?.names ?? {};
+  const demo = useChessDemo();
+  const items: LobbyItem[] = demo.state.tournaments.map((t) => ({ ...t, players: demo.state.entries.filter((e) => e.tournament_id === t.id).map((e) => e.user_id) }));
   const groups: [string, LobbyItem[]][] = [
-    ["Mis campeonatos", items.filter((t) => t.players.includes(user.id) && t.status !== "terminado")],
-    ["Inscripciones abiertas", items.filter((t) => t.status === "inscripcion" && !t.players.includes(user.id))],
-    ["En juego", items.filter((t) => !t.players.includes(user.id) && t.status !== "inscripcion" && t.status !== "terminado")],
+    ["Mis campeonatos", items.filter((t) => t.players.includes(ME) && t.status !== "terminado")],
+    ["Inscripciones abiertas", items.filter((t) => t.status === "inscripcion" && !t.players.includes(ME))],
+    ["En juego", items.filter((t) => !t.players.includes(ME) && t.status !== "inscripcion" && t.status !== "terminado")],
     ["Finalizados", items.filter((t) => t.status === "terminado")],
   ];
-  const doJoin = async (id: string) => {
-    setBusy(true);
-    try { const res = await join({ data: { tournamentId: id } }); if (res.ok) { toast.success("Quedaste inscrito"); onOpen(id); } else toast.error(res.error); }
-    catch { toast.error("No se pudo completar la inscripción"); }
-    setBusy(false);
+  const doJoin = (id: string) => {
+    const res = demo.run((s, now) => joinTournament(s, id, ME, now, Math.random));
+    if (res.error) toast.error(res.error); else { toast.success("Quedaste inscrito"); onOpen(id); }
   };
   return (
     <div>
-      <PageHeader eyebrow="Juego en vivo" title="Campeonato de Ajedrez" desc="Inscríbete en un campeonato, juega los clasificatorios contra otros jóvenes y avanza por las llaves hasta la final."
-        action={<PrimaryBtn className="w-full md:w-auto" onClick={onCreate}><Plus className="h-4 w-4" />Crear campeonato</PrimaryBtn>} />
-      <p className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">Juegas como <b className="text-foreground">{user.name}</b><button type="button" onClick={() => { void signOut(); }} className="min-h-11 font-semibold text-primary hover:underline">Cerrar sesión</button></p>
-      {lobby.isLoading && <Panel><p className="text-sm text-muted-foreground">Cargando campeonatos…</p></Panel>}
-      {lobby.isError && <Panel><p role="alert" className="text-sm text-coral">No se pudieron cargar los campeonatos.</p><GhostBtn className="mt-3" onClick={() => { void lobby.refetch(); }}>Reintentar</GhostBtn></Panel>}
-      {lobby.data && items.length === 0 && (
-        <Panel className="text-center"><Swords className="mx-auto h-10 w-10 text-primary" /><h2 className="mt-3 text-lg font-bold">Aún no hay campeonatos</h2><p className="mt-1 text-sm text-muted-foreground">Crea el primero e invita a otros jóvenes a inscribirse.</p><PrimaryBtn className="mt-4" onClick={onCreate}><Plus className="h-4 w-4" />Crear campeonato</PrimaryBtn></Panel>
+      <ChessHero onCreate={onCreate} />
+      {items.length === 0 && (
+        <Panel className="text-center"><Swords className="mx-auto h-10 w-10 text-primary" /><h2 className="mt-3 text-lg font-bold">Aún no hay campeonatos</h2><p className="mt-1 text-sm text-muted-foreground">Crea el primero para empezar a jugar.</p></Panel>
       )}
       {groups.filter(([, list]) => list.length > 0).map(([title, list]) => (
         <section key={title} className="mb-8" aria-label={title}>
           <h2 className="mb-3 text-lg font-bold">{title} <span className="text-sm font-normal text-muted-foreground">({list.length})</span></h2>
           <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {list.map((t) => <li key={t.id}><TournamentCard t={t} me={user.id} champion={t.champion_id ? names[t.champion_id] : undefined} busy={busy} onOpen={() => onOpen(t.id)} onJoin={() => { void doJoin(t.id); }} /></li>)}
+            {list.map((t) => <li key={t.id}><TournamentCard t={t} me={ME} champion={t.champion_id ? demo.names[t.champion_id] : undefined} busy={false} onOpen={() => onOpen(t.id)} onJoin={() => doJoin(t.id)} /></li>)}
           </ul>
         </section>
       ))}
@@ -139,23 +108,20 @@ export function ChessLobby({ onOpen, onCreate }: { onOpen: (id: string) => void;
 
 /** Pantalla completa para crear un campeonato. */
 export function ChessCreate({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
-  const create = useServerFn(createChessTournament);
+  const demo = useChessDemo();
   const [name, setName] = useState("");
   const [size, setSize] = useState<4 | 8>(4);
-  const [busy, setBusy] = useState(false);
-  const valid = name.trim().length >= 4;
-  const submit = async () => {
-    if (!valid) { toast.error("Escribe un nombre de al menos 4 letras"); return; }
-    setBusy(true);
-    try { const res = await create({ data: { name: name.trim(), size } }); if (res.ok && res.id) { toast.success("Campeonato creado: ya estás inscrito"); onCreated(res.id); } else if (!res.ok) toast.error(res.error); }
-    catch { toast.error("No se pudo crear el campeonato"); }
-    setBusy(false);
+  const submit = () => {
+    const res = demo.run((s, now) => createTournament(s, name, size, now));
+    if (res.error || !res.id) { toast.error(res.error ?? "No se pudo crear el campeonato"); return; }
+    toast.success("Campeonato creado: ya estás inscrito");
+    onCreated(res.id);
   };
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <GhostBtn type="button" onClick={onClose}><ArrowLeft className="h-4 w-4" />Volver a los campeonatos</GhostBtn>
       <h1 className="mt-4 text-2xl font-bold sm:text-3xl">Crear campeonato</h1>
-      <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Quedas inscrito de inmediato. El campeonato empieza solo cuando se completa el cupo: se sortean los grupos y se abren las partidas.</p>
+      <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Quedas inscrito de inmediato. Los demás cupos se llenan con rivales simulados; al completarse, se sortean los grupos y se abren las partidas.</p>
       <div className="mt-5 grid gap-5 lg:grid-cols-3">
         <Panel className="lg:col-span-2">
           <label htmlFor="torneo-nombre" className="text-xs font-semibold text-muted-foreground">Nombre del campeonato</label>
@@ -177,7 +143,7 @@ export function ChessCreate({ onClose, onCreated }: { onClose: () => void; onCre
           <dl className="mt-3 space-y-2 text-sm">
             {[["Jugadores", String(size)], ["Clasificatorios", size === 8 ? "2 grupos de 4" : "1 grupo de 4"], ["Eliminación", size === 8 ? "Semifinales y final" : "Final"], ["Reloj", `${CLOCK_MS / 60000} min por jugador`]].map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="text-muted-foreground">{k}</dt><dd className="font-semibold">{v}</dd></div>)}
           </dl>
-          <PrimaryBtn type="submit" disabled={busy} className="mt-4 w-full">{busy ? "Creando…" : "Crear e inscribirme"}</PrimaryBtn>
+          <PrimaryBtn type="submit" className="mt-4 w-full">Crear e inscribirme</PrimaryBtn>
         </Panel>
       </div>
     </form>
