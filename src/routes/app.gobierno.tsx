@@ -121,7 +121,7 @@ function Gobierno() {
     if (issues.length) { toast.error(issues[0] ?? ""); go(act.id, 2); return; }
     if (pending) { toast.error("Responde todos los imprevistos antes de presentar"); return; }
     const result = presentPlan(act, run);
-    patch((r) => ({ result, tries: r.tries + 1, best: Math.max(r.best ?? 0, result.score), approvedOnce: r.approvedOnce || result.approved }));
+    patch((r) => ({ result, tries: r.tries + 1, best: result.approved ? Math.max(r.best ?? 0, result.score) : r.best, approvedOnce: r.approvedOnce || result.approved }));
     if (result.approved && !run.approvedOnce) app.gain(act.xp, `${act.title}: plan aprobado con ${result.score}/100`);
     else if (result.approved) toast(result.score > (run.best ?? 0) ? `Nuevo mejor puntaje: ${result.score}/100` : `Plan aprobado con ${result.score}/100 (tu mejor: ${run.best}/100)`);
     else toast.error(`El Concejo negó el plan: ${result.yes} votos a favor y ${result.no} en contra`);
@@ -203,7 +203,7 @@ function Gobierno() {
               </ul>
             </Panel>
             <Panel>
-              <h3 className="font-bold">Medallas</h3>
+              <h3 className="font-bold">Medallas (con el plan aprobado)</h3>
               <ul className="mt-2 space-y-1 text-sm">{MEDALS.map((m) => <li key={m.name}>{m.icon} {m.name}: {m.min} puntos o más</li>)}</ul>
             </Panel>
           </div>
@@ -285,7 +285,7 @@ function Gobierno() {
       )}
 
       {step === 4 && run.result && (() => {
-        const res = run.result; const medal = medalFor(res.score);
+        const res = run.result; const medal = res.approved ? medalFor(res.score) : null;
         const weakest = [...values].sort((x, y) => x.v - y.v)[0];
         const goalsMet = act.items.filter((it) => goalPct(it, b) >= 100);
         return (
@@ -296,8 +296,8 @@ function Gobierno() {
                 <h2 className="mt-1 text-xl font-bold sm:text-2xl">El Concejo votó {res.yes} a favor y {res.no} en contra</h2>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <p className="font-display text-4xl font-bold">{res.score}<span className="text-lg text-muted-foreground">/100</span></p>
-                  {medal ? <Chip tone="gold">{medal.icon} Medalla de {medal.name}</Chip> : <Chip>Sin medalla (desde {MEDALS[MEDALS.length - 1]?.min} puntos)</Chip>}
-                  {run.best != null && <Chip tone="accent">Tu mejor: {run.best}/100 · {run.tries} {run.tries === 1 ? "presentación" : "presentaciones"}</Chip>}
+                  {medal ? <Chip tone="gold">{medal.icon} Medalla de {medal.name}</Chip> : <Chip>{res.approved ? `Sin medalla (desde ${MEDALS[MEDALS.length - 1]?.min} puntos)` : "Sin medalla: el plan debe ser aprobado"}</Chip>}
+                  {<Chip tone="accent">{run.best != null ? `Tu mejor plan aprobado: ${run.best}/100 · ` : ""}{run.tries} {run.tries === 1 ? "presentación" : "presentaciones"}</Chip>}
                 </div>
                 <p className="mt-3 text-sm">{res.approved ? `Cumpliste ${goalsMet.length} de ${act.items.length} metas.` : "Necesitas el apoyo de más bancadas: sube los indicadores que quedaron por debajo de " + BANCADA_PASS + "."}{weakest ? ` Tu punto más débil es ${weakest.l.toLowerCase()} (${weakest.v}).` : ""}</p>
                 <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">
