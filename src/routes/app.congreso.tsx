@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { PageHeader, Panel, Chip, PrimaryBtn, GhostBtn } from "@/components/ui-kit";
 import { CouncilLobby, type LobbySearch } from "@/components/council-lobby";
 import { CouncilAdmin } from "@/components/council-admin";
-import { CouncilVideo } from "@/components/council-video";
+import { CouncilVideoDemo } from "@/components/council-video-demo";
 import { useApp, type CouncilState } from "@/lib/app-store";
 import { councilCan, initials, type CouncilRole } from "@/lib/progress";
 import { BANCADAS, COUNCIL_ROLE_INFO, MESA_ROLES, buildRoster, canEnterRoom, hemicycle, requestJoin, roleSeats, type CouncilRoom, type Lean, type Membership, type Person } from "@/lib/council";
@@ -455,9 +455,8 @@ function Congreso() {
         </Panel>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+      <div data-video-bounds className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">
-          {room.video && <CouncilVideo code={room.code} roomName={room.name} identity={app.profile.name} />}
           {/* Sala */}
           <section aria-label={`Sala: ${room.name}`} className="bg-chamber overflow-hidden rounded-2xl p-3 text-navy-foreground shadow-lift sm:p-5">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs">
@@ -586,8 +585,9 @@ function Congreso() {
           </section>
         </div>
 
-        {/* Panel lateral por pestañas */}
-        <Panel className="min-w-0 self-start">
+        {/* Panel lateral por pestañas y videollamada */}
+        <div className="min-w-0 space-y-4 self-start">
+        <Panel className="min-w-0">
           <Tabs value={side} onValueChange={setSide}>
             <TabsList className="grid h-auto w-full grid-cols-3 gap-1">
               <TabsTrigger value="vivo" className="min-h-9 px-1 text-xs">En vivo</TabsTrigger>
@@ -662,6 +662,8 @@ function Congreso() {
             </TabsContent>
           </Tabs>
         </Panel>
+        <CouncilVideoDemo key={room.id} enabled={Boolean(room.video)} roomName={room.name} me={app.profile.name} people={present} speaker={s.speaker} />
+        </div>
       </div>
 
       {/* Documentos de la sesión por pestañas */}

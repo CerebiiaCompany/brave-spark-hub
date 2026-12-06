@@ -198,3 +198,14 @@ export function setRoomLive(room: CouncilRoom, live: boolean): CouncilRoom {
   const schedule = room.schedule.map((item) => (item.state === "En curso" ? { ...item, state: "Realizada" as const } : item));
   return { ...room, live: false, schedule, when: schedule.find((item) => item.state === "Programada")?.when ?? "Por programar" };
 }
+
+// ---------- Videollamada ----------
+
+export const VIDEO_MIN_H = 320;
+/** Tamaño de la ventana de videollamada al estirarla: nunca se sale de la sala ni queda más pequeña que su espacio original. */
+export function clampVideoSize(size: { extra: number; h: number }, limits: { maxExtra: number; maxH: number }) {
+  return {
+    extra: Math.round(Math.min(Math.max(0, size.extra), Math.max(0, limits.maxExtra))),
+    h: Math.round(Math.min(Math.max(VIDEO_MIN_H, size.h), Math.max(VIDEO_MIN_H, limits.maxH))),
+  };
+}

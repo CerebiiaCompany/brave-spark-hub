@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approveRequest, buildRoom, buildRoster, canEnterRoom, freeSeats, hemicycle, MESA_ROLES, requestJoin, roleSeats, roomDraftIssues, setRoomLive, type RoomDraft } from "@/lib/council";
+import { clampVideoSize, VIDEO_MIN_H, approveRequest, buildRoom, buildRoster, canEnterRoom, freeSeats, hemicycle, MESA_ROLES, requestJoin, roleSeats, roomDraftIssues, setRoomLive, type RoomDraft } from "@/lib/council";
 import { COUNCIL_ROOMS } from "@/lib/council-rooms";
 
 const room = { capacity: 14, members: 12, taken: ["Presidente/a" as const], access: "aprobacion" as const };
@@ -114,5 +114,15 @@ describe("administración de salas", () => {
     expect(ended.live).toBe(false);
     expect(ended.schedule[0]?.state).toBe("Realizada");
     expect(ended.when).toBe("Por programar");
+  });
+});
+
+describe("ventana de videollamada", () => {
+  it("al estirarla no se sale de la sala ni queda más pequeña que su espacio original", () => {
+    const limits = { maxExtra: 500, maxH: 700 };
+    expect(clampVideoSize({ extra: 900, h: 2000 }, limits)).toEqual({ extra: 500, h: 700 });
+    expect(clampVideoSize({ extra: -50, h: 10 }, limits)).toEqual({ extra: 0, h: VIDEO_MIN_H });
+    expect(clampVideoSize({ extra: 120, h: 480 }, limits)).toEqual({ extra: 120, h: 480 });
+    expect(clampVideoSize({ extra: 120, h: 480 }, { maxExtra: 0, maxH: 700 }).extra).toBe(0);
   });
 });
