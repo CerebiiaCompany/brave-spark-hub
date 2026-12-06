@@ -2,9 +2,13 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { toast } from "sonner";
 import { user, courses, challenges, projects, levels } from "@/lib/data";
 import { levelFor } from "@/lib/progress";
+import type { CouncilRoom, JoinRequest, Membership } from "@/lib/council";
+import { COUNCIL_ROOMS, SAMPLE_REQUESTS } from "@/lib/council-rooms";
 
 export type CommunityProject = (typeof projects)[number];
 export type ChallengeWork = { answers: string[]; submitted: boolean };
+/** Concejo: salas (las de muestra y las que cree el administrador), ingresos del usuario y solicitudes por decidir. */
+export type CouncilState = { rooms: CouncilRoom[]; memberships: Record<string, Membership>; requests: JoinRequest[] };
 export type LogEntry = { id: number; text: string; xp: number; time: string };
 
 type AppState = {
@@ -18,6 +22,7 @@ type AppState = {
   collab: string[];
   challenges: Record<number, ChallengeWork>;
   recommended: string | null;
+  council: CouncilState;
 };
 
 const initialState: AppState = {
@@ -30,6 +35,12 @@ const initialState: AppState = {
   myProjects: [], supported: [], collab: [],
   challenges: Object.fromEntries(challenges.filter((c) => c.progress > 0).map((c) => [c.id, { answers: ["", "", ""], submitted: false }])),
   recommended: null,
+  council: {
+    rooms: COUNCIL_ROOMS,
+    // Salas que la coordinación ya asignó al usuario (muestra).
+    memberships: { c1: { status: "miembro", role: "Concejal", by: "admin" }, c3: { status: "miembro", role: "Veedor/a ciudadano", by: "admin" } },
+    requests: SAMPLE_REQUESTS,
+  },
 };
 
 type Ctx = AppState & {

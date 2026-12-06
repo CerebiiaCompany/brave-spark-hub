@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRoster, canEnterRoom, freeSeats, hemicycle, MESA_ROLES, requestJoin, roleSeats } from "@/lib/council";
+import { approveRequest, buildRoom, buildRoster, canEnterRoom, freeSeats, hemicycle, MESA_ROLES, requestJoin, roleSeats, roomDraftIssues, setRoomLive, type RoomDraft } from "@/lib/council";
 import { COUNCIL_ROOMS } from "@/lib/council-rooms";
 
 const room = { capacity: 14, members: 12, taken: ["Presidente/a" as const], access: "aprobacion" as const };
@@ -67,5 +67,52 @@ describe("sala del Concejo", () => {
     expect(new Set(roster.map((p) => p.n)).size).toBe(27);
     for (const role of MESA_ROLES) expect(roster.filter((p) => p.role === role)).toHaveLength(1);
     expect(roster.find((p) => p.n === "Laura Méndez")?.lean).toBe("no");
+  });
+});
+
+describe("administración de salas", () => {
+  const draft: RoomDraft = {
+    name: "Concejo Juvenil Pamplona", type: "Concejo municipal", territory: "Pamplona, Norte de Santander", access: "aprobacion", capacity: 20,
+    title: "Proyecto 040 — Bibliotecas abiertas", summary: "", objective: "Debatir y votar el proyecto.", sessionLabel: "", when: "Vie 18 dic · 4:00 PM",
+    speakMin: 2, xp: 120, video: true,
+  };
+
+  it("una sala no se guarda sin nombre, proyecto, fecha o con un cupo fuera de rango", () => {
+    expect(roomDraftIssues(draft)).toEqual([]);
+    expect(roomDraftIssues({ ...draft, name: "ab" })).toHaveLength(1);
+    expect(roomDraftIssues({ ...draft, capacity: 4 })).toHaveLength(1);
+    expect(roomDraftIssues({ ...draft, capacity: 61 })).toHaveLength(1);
+    expect(roomDraftIssues({ ...draft, when: "" })).toHaveLength(1);
+    expect(roomDraftIssues({ ...draft, title: "" })).toHaveLength(1);
+    expect(roomDraftIssues({ ...draft, capacity: 10 }, 12)).toHaveLength(1);
+  });
+
+  it("la sala nueva recibe un ID único, queda programada, vacía y con el administrador que la creó", () => {
+    const made = buildRoom(draft, COUNCIL_ROOMS, { n: "María González", cargo: "Administradora" });
+    expect(made.code).toMatch(/^CS-PAM-\d{3}$/);
+    expect(COUNCIL_ROOMS.some((r) => r.code === made.code || r.id === made.id)).toBe(false);
+    expect(made.live).toBe(false);
+    expect(made.members).toBe(0);
+    expect(made.video).toBe(true);
+    expect(made.speakSecs).toBe(120);
+    expect(made.admins[0]?.n).toBe("María González");
+    expect(freeSeats(made)).toBe(24);
+  });
+
+  it("aprobar una solicitud ocupa el cupo del rol y no se aprueba un rol ya ocupado", () => {
+    const ok = approveRequest({ ...COUNCIL_ROOMS[1]! }, "Secretario/a");
+    expect(ok.ok && ok.room.taken).toContain("Secretario/a");
+    expect(ok.ok && ok.room.members).toBe(13);
+    expect(approveRequest(COUNCIL_ROOMS[1]!, "Presidente/a").ok).toBe(false);
+  });
+
+  it("iniciar y finalizar la sesión actualiza la programación", () => {
+    const started = setRoomLive(COUNCIL_ROOMS[5]!, true);
+    expect(started.live).toBe(true);
+    expect(started.schedule[0]?.state).toBe("En curso");
+    const ended = setRoomLive(started, false);
+    expect(ended.live).toBe(false);
+    expect(ended.schedule[0]?.state).toBe("Realizada");
+    expect(ended.when).toBe("Por programar");
   });
 });

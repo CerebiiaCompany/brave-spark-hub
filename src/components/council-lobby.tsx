@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, Clock3, DoorOpen, FileText, Gavel,
-  Hourglass, Landmark, ListChecks, Lock, Search, Target, Trophy, UserCog, Users,
+  Hourglass, Landmark, ListChecks, Lock, Search, Target, Trophy, UserCog, Users, Video,
 } from "lucide-react";
 import { Chip, GhostBtn, PageHeader, Panel, PrimaryBtn } from "@/components/ui-kit";
 import {
@@ -10,7 +10,7 @@ import {
 } from "@/lib/council";
 import { councilCan, type CouncilRole } from "@/lib/progress";
 
-export type LobbySearch = { vista?: string; q?: string; tipo?: string; estado?: string; ingreso?: string; sala?: string };
+export type LobbySearch = { vista?: string; q?: string; tipo?: string; estado?: string; ingreso?: string; sala?: string; gestion?: string };
 
 const STEPS = [
   { icon: Search, title: "Explora", text: "Busca por nombre, ID o administrador." },
@@ -50,6 +50,7 @@ function RoomCard({ room, membership, onOpen, onEnter }: { room: CouncilRoom; me
         <span className="rounded-md bg-secondary px-2 py-1 font-mono text-[11px] font-bold tracking-wide">{room.code}</span>
         <StatusChip room={room} />
         <MemberChip membership={membership} />
+        {room.video && <Chip tone="violet"><Video className="mr-1 h-3.5 w-3.5" />Videollamada</Chip>}
       </div>
       <h3 className="mt-3 text-base font-bold">{room.name}</h3>
       <p className="mt-0.5 text-xs text-muted-foreground">{room.type} · {room.territory}</p>
@@ -87,6 +88,7 @@ function RoomDetail({ room, membership, onBack, onRequest, onCancel, onEnter }: 
           <StatusChip room={room} />
           <Chip tone={room.access === "libre" ? "success" : "accent"}>{room.access === "libre" ? "Ingreso libre" : "Requiere aprobación"}</Chip>
           <Chip tone="gold"><Trophy className="mr-1 h-3.5 w-3.5" />+{room.xp} XP</Chip>
+          {room.video && <Chip tone="violet"><Video className="mr-1 h-3.5 w-3.5" />Con videollamada</Chip>}
         </div>
         <h2 className="mt-3 text-2xl font-bold sm:text-3xl">{room.name}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{room.type} · {room.territory}</p>
@@ -148,7 +150,7 @@ function RoomDetail({ room, membership, onBack, onRequest, onCancel, onEnter }: 
               <div className="mt-3">
                 <p className="flex items-center gap-2 text-sm font-semibold text-violet"><Hourglass className="h-4 w-4 shrink-0" />Solicitud en revisión</p>
                 <p className="mt-3 rounded-xl bg-accent/60 px-3 py-2 text-sm font-semibold">{roleIcon(membership.role)} Rol solicitado: {membership.role}</p>
-                <p className="mt-3 text-sm text-muted-foreground">{admin} revisará tu solicitud. Te avisaremos en tus notificaciones y la sala aparecerá en «Mis salas».</p>
+                <p className="mt-3 text-sm text-muted-foreground">{admin} revisará tu solicitud. Cuando la apruebe, la sala aparecerá en «Mis salas». En esta demostración puedes decidirla tú en la pestaña «Administrar».</p>
                 <GhostBtn className="mt-4 w-full" onClick={onCancel}>Cancelar solicitud</GhostBtn>
               </div>
             )}
@@ -216,7 +218,7 @@ function RoomDetail({ room, membership, onBack, onRequest, onCancel, onEnter }: 
   );
 }
 
-export function CouncilLobby({ rooms, memberships, search, onSearch, onRequest, onCancel, onEnter }: {
+export function CouncilLobby({ rooms, memberships, search, onSearch, onRequest, onCancel, onEnter, admin }: {
   rooms: CouncilRoom[];
   memberships: Record<string, Membership>;
   search: LobbySearch;
@@ -224,9 +226,11 @@ export function CouncilLobby({ rooms, memberships, search, onSearch, onRequest, 
   onRequest: (roomId: string, role: CouncilRole, note: string) => void;
   onCancel: (roomId: string) => void;
   onEnter: (roomId: string) => void;
+  /** Panel de administración de salas (pestaña «Administrar»). */
+  admin: ReactNode;
 }) {
   const detail = rooms.find((room) => room.id === search.sala);
-  const tab = search.vista === "explorar" ? "explorar" : "mis";
+  const tab = search.vista === "explorar" ? "explorar" : search.vista === "administrar" ? "administrar" : "mis";
   const mine = rooms.filter((room) => memberships[room.id]);
   const assigned = mine.filter((room) => memberships[room.id]?.status === "miembro");
   const pending = mine.filter((room) => memberships[room.id]?.status === "pendiente");
@@ -238,6 +242,8 @@ export function CouncilLobby({ rooms, memberships, search, onSearch, onRequest, 
     && (!search.estado || (search.estado === "en-sesion" ? room.live : !room.live))
     && (!search.ingreso || (search.ingreso === "con-cupo" ? freeSeats(room) > 0 : room.access === search.ingreso)));
   const filtered = Boolean(q || search.tipo || search.estado || search.ingreso);
+
+  if (tab === "administrar" && search.gestion) return <>{admin}</>;
 
   if (detail) {
     return (
@@ -252,7 +258,7 @@ export function CouncilLobby({ rooms, memberships, search, onSearch, onRequest, 
       <PageHeader
         eyebrow="Democracia en acción"
         title="Concejo Simulado"
-        desc="Revisa las salas que tienes asignadas o busca una nueva, solicita tu ingreso con el rol que prefieras y entra a debatir."
+        desc="Revisa las salas que tienes asignadas o busca una nueva, solicita tu ingreso con el rol que prefieras y entra a debatir. Si administras salas, créalas y gestiónalas en «Administrar»."
       />
 
       <ol aria-label="Cómo participar" className="mb-6 grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -264,10 +270,10 @@ export function CouncilLobby({ rooms, memberships, search, onSearch, onRequest, 
         ))}
       </ol>
 
-      <div role="tablist" aria-label="Salas" className="mb-5 grid grid-cols-2 gap-1 rounded-2xl bg-secondary p-1 sm:inline-grid">
-        {([["mis", `Mis salas (${mine.length})`], ["explorar", `Explorar salas (${rooms.length})`]] as const).map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => onSearch({ vista: key === "mis" ? "" : key })}
-            className={`min-h-11 rounded-xl px-4 text-sm font-semibold transition ${tab === key ? "bg-card text-primary shadow-soft" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
+      <div role="tablist" aria-label="Salas" className="mb-5 grid grid-cols-3 gap-1 rounded-2xl bg-secondary p-1 sm:inline-grid">
+        {([["mis", `Mis salas (${mine.length})`], ["explorar", `Explorar salas (${rooms.length})`], ["administrar", "Administrar"]] as const).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => onSearch({ vista: key === "mis" ? "" : key, gestion: "" })}
+            className={`min-h-11 rounded-xl px-2 text-xs font-semibold transition sm:px-4 sm:text-sm ${tab === key ? "bg-card text-primary shadow-soft" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
         ))}
       </div>
 
@@ -300,6 +306,8 @@ export function CouncilLobby({ rooms, memberships, search, onSearch, onRequest, 
           </div>
         )
       )}
+
+      {tab === "administrar" && admin}
 
       {tab === "explorar" && (
         <div>

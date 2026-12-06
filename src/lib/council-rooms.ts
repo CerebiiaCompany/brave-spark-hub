@@ -4,7 +4,7 @@ import type { CouncilRoom } from "@/lib/council";
 const AGENDA = ["Llamado a lista", "Lectura del proyecto", "Debate", "Votación", "Cierre"];
 
 export const COUNCIL_ROOMS: CouncilRoom[] = [
-  { id: "c1", code: "CS-CUC-014", name: "Sala Plenaria Cúcuta", type: "Concejo municipal", territory: "Cúcuta, Norte de Santander", access: "libre", capacity: 30,
+  { id: "c1", code: "CS-CUC-014", name: "Sala Plenaria Cúcuta", type: "Concejo municipal", territory: "Cúcuta, Norte de Santander", access: "libre", capacity: 30, video: true,
     live: true, when: "En sesión ahora", members: 28, xp: 150, speakSecs: 180,
     admins: [{ n: "Carolina Pabón", cargo: "Coordinadora territorial" }, { n: "Jorge Leal", cargo: "Tutor de debate" }],
     taken: ["Presidente/a", "Ponente"],
@@ -89,4 +89,13 @@ export const COUNCIL_ROOMS: CouncilRoom[] = [
     agenda: AGENDA,
     bench: [{ n: "Kevin Angulo", s: "A favor", t: "Un parque iluminado reduce los hurtos y devuelve la vida al barrio." }],
     seed: [{ n: "Tatiana Balanta", s: "Propuesta", t: "Que cada parque tenga un comité juvenil de cuidado.", likes: 7 }] },
+];
+
+/** Solicitudes de ingreso de muestra que esperan la decisión del administrador. */
+export const SAMPLE_REQUESTS: import("@/lib/council").JoinRequest[] = [
+  { id: "r1", roomId: "c2", n: "Sara Villamizar", role: "Secretario/a", note: "Quiero aprender a llevar el acta y el orden del día de una comisión." },
+  { id: "r2", roomId: "c2", n: "Julián Carrillo", role: "Concejal", note: "Participo en la veeduría de mi barrio y quiero debatir el articulado." },
+  { id: "r3", roomId: "c3", n: "Natalia Duarte", role: "Concejal", note: "Trabajo con jóvenes migrantes en Villa del Rosario." },
+  { id: "r4", roomId: "c5", n: "Esteban Lozano", role: "Ponente", note: "Preparé una ponencia sobre conectividad rural para mi universidad." },
+  { id: "r5", roomId: "c5", n: "Paula Rincón", role: "Presidente/a", note: "Me gustaría practicar la moderación de un debate." },
 ];

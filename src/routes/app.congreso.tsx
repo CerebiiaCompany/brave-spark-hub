@@ -1,17 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
-import { Play, Pause, RotateCcw, Hand, Users, Trophy, Gavel, FileText, CalendarDays, CheckCircle2, Mic, Radio, Target } from "lucide-react";
+import { Play, Pause, RotateCcw, Hand, Users, Trophy, Gavel, FileText, CalendarDays, CheckCircle2, Mic, Radio, Target, ListOrdered } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader, Panel, Chip, PrimaryBtn, GhostBtn } from "@/components/ui-kit";
 import { CouncilLobby, type LobbySearch } from "@/components/council-lobby";
-import { useApp } from "@/lib/app-store";
+import { CouncilAdmin } from "@/components/council-admin";
+import { CouncilVideo } from "@/components/council-video";
+import { useApp, type CouncilState } from "@/lib/app-store";
 import { councilCan, initials, type CouncilRole } from "@/lib/progress";
 import { BANCADAS, COUNCIL_ROLE_INFO, MESA_ROLES, buildRoster, canEnterRoom, hemicycle, requestJoin, roleSeats, type CouncilRoom, type Lean, type Membership, type Person } from "@/lib/council";
-import { COUNCIL_ROOMS } from "@/lib/council-rooms";
 
-const SEARCH_KEYS = ["vista", "q", "tipo", "estado", "ingreso", "sala"] as const;
+const SEARCH_KEYS = ["vista", "q", "tipo", "estado", "ingreso", "sala", "gestion"] as const;
 function cleanSearch(raw: Record<string, unknown>): LobbySearch {
   const out: LobbySearch = {};
   for (const key of SEARCH_KEYS) { const value = raw[key]; if (typeof value === "string" && value) out[key] = value; }
@@ -35,11 +36,7 @@ export const Route = createFileRoute("/app/congreso")({
 type Speech = { n: string; s: string; t: string; likes: number; liked: boolean };
 type Room = CouncilRoom;
 
-const rooms: Room[] = COUNCIL_ROOMS;
-
 const roles = COUNCIL_ROLE_INFO;
-
-const rosters = Object.fromEntries(rooms.map((r, i) => [r.id, buildRoster([...r.seed, ...r.bench], r.members, r.bill, i)]));
 
 const VOTE: Record<Lean, { label: string; fill: string; bar: string }> = {
   yes: { label: "A favor", fill: "bg-success text-navy", bar: "bg-success" },
@@ -101,25 +98,26 @@ function Avatar({ name, label, ring, fill, speaking, hand, fx, selected, onClick
 
 function Congreso() {
   const app = useApp();
+  const rooms = app.council.rooms;
+  const memberships = app.council.memberships;
+  const setCouncil = (fn: (c: CouncilState) => Partial<CouncilState>) => app.set((st) => ({ council: { ...st.council, ...fn(st.council) } }));
+  const setMemberships = (fn: (all: Record<string, Membership>) => Record<string, Membership>) => setCouncil((c) => ({ memberships: fn(c.memberships) }));
   const [roomId, setRoomId] = useState(rooms[0]!.id);
   const [entered, setEntered] = useState(false);
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const setSearch = (next: LobbySearch, replace = false) => navigate({ to: ".", replace, search: (prev) => cleanSearch({ ...prev, ...next }) });
-  // Salas que la coordinación ya te asignó (muestra) y las que solicites.
-  const [memberships, setMemberships] = useState<Record<string, Membership>>({
-    c1: { status: "miembro", role: "Concejal", by: "admin" },
-    c3: { status: "miembro", role: "Veedor/a ciudadano", by: "admin" },
-  });
-  const room = rooms.find((r) => r.id === roomId)!;
-  const roster = rosters[roomId]!;
-  const [sessions, setSessions] = useState<Record<string, Session>>(() => Object.fromEntries(rooms.map((r) => [r.id, newSession(r)])));
-  const s = sessions[roomId]!;
+  const room = rooms.find((r) => r.id === roomId) ?? rooms[0]!;
+  const roster = useMemo(() => buildRoster([...room.seed, ...room.bench], room.members, room.bill, Number(room.id.slice(1)) - 1), [room]);
+  // La simulación de cada sala se crea la primera vez que se usa (también en salas nuevas).
+  const [sessions, setSessions] = useState<Record<string, Session>>({});
+  const fresh = useMemo(() => newSession(room), [room]);
+  const s = sessions[roomId] ?? fresh;
   const sRef = useRef(s);
   useEffect(() => { sRef.current = s; });
   const idRef = useRef(0);
   const patch = (p: Partial<Session> | ((cur: Session) => Partial<Session>)) => setSessions((all) => {
-    const cur = all[roomId]!;
+    const cur = all[roomId] ?? fresh;
     return { ...all, [roomId]: { ...cur, ...(typeof p === "function" ? p(cur) : p) } };
   });
   const feedOf = (cur: Session, icon: string, text: string): Feed[] => [{ id: ++idRef.current, t: fmt(cur.elapsed), icon, text }, ...cur.feed].slice(0, 40);
@@ -171,7 +169,7 @@ function Congreso() {
     if (!r || !m || !canEnterRoom(m)) { toast.error("Necesitas el ingreso aprobado para entrar a esta sala."); return; }
     setRoomId(id); setRole(m.role); setEntered(true); setPaused(!r.live);
     setRunning(false); setTime(r.speakSecs); setText(""); setReport(""); setSel(null);
-    if (!r.live) setSessions((all) => ({ ...all, [id]: { ...all[id]!, enrolled: true } }));
+    if (!r.live) setSessions((all) => ({ ...all, [id]: { ...(all[id] ?? newSession(r)), enrolled: true } }));
     toast.success(r.live ? `Entras a ${r.name} como ${m.role}` : `Recorres ${r.name}. La sesión aún no inicia.`);
   };
 
@@ -185,6 +183,7 @@ function Congreso() {
       app.note(`Te uniste a ${r.name} como ${wanted}`);
       toast.success(`Ya haces parte de ${r.name} como ${wanted}`);
     } else {
+      setCouncil((c) => ({ requests: [...c.requests, { id: `own-${id}`, roomId: id, n: app.profile.name, role: wanted, note, own: true }] }));
       app.note(`Solicitud enviada a ${r.name} (${r.code}) como ${wanted}`);
       toast(`Solicitud enviada. ${r.admins[0]?.n ?? "El administrador"} la revisará.`);
     }
@@ -194,22 +193,9 @@ function Congreso() {
     const r = rooms.find((x) => x.id === id);
     const m = memberships[id];
     if (!r || !m) return;
-    setMemberships((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)));
+    setCouncil((c) => ({ memberships: Object.fromEntries(Object.entries(c.memberships).filter(([key]) => key !== id)), requests: c.requests.filter((q) => !(q.own && q.roomId === id)) }));
     toast(m.status === "pendiente" ? `Solicitud a ${r.name} cancelada` : `Te retiraste de ${r.name}`);
   };
-
-  // Demostración: el administrador (simulado) aprueba la solicitud pendiente a los pocos segundos.
-  const pendingId = Object.keys(memberships).find((id) => memberships[id]?.status === "pendiente");
-  useEffect(() => {
-    if (!pendingId) return;
-    const r = rooms.find((x) => x.id === pendingId);
-    const t = setTimeout(() => {
-      setMemberships((all) => { const m = all[pendingId]; return m?.status === "pendiente" ? { ...all, [pendingId]: { ...m, status: "miembro" } } : all; });
-      app.note(`${r?.admins[0]?.n ?? "El administrador"} aprobó tu ingreso a ${r?.name}`);
-      toast.success(`Ingreso aprobado: ${r?.name}`);
-    }, 8000);
-    return () => clearTimeout(t);
-  }, [pendingId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const backToLobby = () => { setEntered(false); setPaused(true); setRunning(false); setSel(null); };
 
@@ -424,7 +410,9 @@ function Congreso() {
   if (!entered) {
     return (
       <CouncilLobby rooms={rooms} memberships={memberships} search={search} onSearch={setSearch}
-        onRequest={requestRoom} onCancel={leaveRoom} onEnter={enterRoom} />
+        onRequest={requestRoom} onCancel={leaveRoom} onEnter={enterRoom}
+        admin={<ClientOnly fallback={null}><CouncilAdmin managing={search.gestion} onManage={(id) => setSearch({ vista: "administrar", gestion: id })} onEnter={enterRoom}
+          onSessionReset={(id) => setSessions((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)))} /></ClientOnly>} />
     );
   }
 
@@ -469,6 +457,7 @@ function Congreso() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">
+          {room.video && <CouncilVideo code={room.code} roomName={room.name} identity={app.profile.name} />}
           {/* Sala */}
           <section aria-label={`Sala: ${room.name}`} className="bg-chamber overflow-hidden rounded-2xl p-3 text-navy-foreground shadow-lift sm:p-5">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs">
@@ -545,7 +534,7 @@ function Congreso() {
                       {(["yes", "no", "abstain"] as const).map((k) => <div key={k} className={`${VOTE[k].bar} transition-all duration-500`} style={{ width: `${(votes[k] / Math.max(1, voters)) * 100}%` }} />)}
                     </div>
                   </>
-                ) : inDebate ? <p className="font-semibold">💬 Debate abierto · {s.queue.length ? `Sigue en la lista: ${s.queue[0]}` : "Nadie ha pedido la palabra. ¡Es tu momento!"}</p>
+                ) : inDebate ? <p className="font-semibold">💬 Debate abierto · {s.queue.length ? `Sigue en la lista: ${s.queue[0]}${s.queue.length > 1 ? ` (+${s.queue.length - 1} en «Turnos»)` : ""}` : "Nadie ha pedido la palabra. ¡Es tu momento!"}</p>
                 : <p className="font-semibold">📜 {room.agenda[s.step]} en curso</p>}
             </div>
 
@@ -600,8 +589,9 @@ function Congreso() {
         {/* Panel lateral por pestañas */}
         <Panel className="min-w-0 self-start">
           <Tabs value={side} onValueChange={setSide}>
-            <TabsList className="grid h-auto w-full grid-cols-4">
+            <TabsList className="grid h-auto w-full grid-cols-3 gap-1">
               <TabsTrigger value="vivo" className="min-h-9 px-1 text-xs">En vivo</TabsTrigger>
+              <TabsTrigger value="turnos" className="min-h-9 px-1 text-xs">Turnos{s.queue.length > 0 ? ` (${s.queue.length})` : ""}</TabsTrigger>
               <TabsTrigger value="agenda" className="min-h-9 px-1 text-xs">Agenda</TabsTrigger>
               <TabsTrigger value="misiones" className="min-h-9 px-1 text-xs">Misiones</TabsTrigger>
               <TabsTrigger value="ranking" className="min-h-9 px-1 text-xs">Ranking</TabsTrigger>
@@ -615,6 +605,21 @@ function Congreso() {
                     <li key={f.id} className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2"><span className="text-xs tabular-nums text-muted-foreground">{f.t}</span><span>{f.icon}</span><span className="min-w-0">{f.text}</span></li>
                   ))}
               </ol>
+            </TabsContent>
+
+            <TabsContent value="turnos" className="mt-4">
+              <h3 className="flex items-center gap-2 font-bold"><ListOrdered className="h-4 w-4 text-primary" />Turnos de palabra</h3>
+              <p className="mt-3 rounded-xl bg-accent/60 p-3 text-sm">
+                <span className="block text-xs font-semibold uppercase tracking-wide text-primary">Ahora habla</span>
+                <span className="mt-1 flex items-center justify-between gap-2 font-semibold"><span className="min-w-0 truncate">{s.speaker ? (myTurn ? "Tú" : s.speaker) : "Nadie tiene la palabra"}</span>{s.speaker && <span className="tabular-nums text-primary">{fmt(time)}</span>}</span>
+              </p>
+              <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">En lista · {s.queue.length}</p>
+              <ol aria-label="Lista de oradores" className="mt-2 space-y-2 text-sm">
+                {s.queue.length === 0 ? <li className="text-muted-foreground">{inDebate ? "Nadie ha pedido la palabra todavía." : "La lista se abre durante el punto de Debate."}</li>
+                  : s.queue.map((q, i) => <li key={q + i} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl p-2.5 ${q === "Tú" ? "bg-accent font-semibold" : "bg-secondary"}`}><span className="font-bold text-primary">{i + 1}</span><span className="truncate">{q}</span><span className="text-xs text-muted-foreground">{i === 0 ? "Sigue" : `Turno ${i + 1}`}</span></li>)}
+              </ol>
+              {active && can.speak && <GhostBtn className="mt-4 w-full" disabled={!inDebate || myTurn || s.queue.includes("Tú")} onClick={askFloor}><Hand className="h-4 w-4" />{myTurn ? "Tienes la palabra" : s.queue.includes("Tú") ? `Estás en el turno ${s.queue.indexOf("Tú") + 1}` : "Pedir la palabra"}</GhostBtn>}
+              <p className="mt-3 text-xs text-muted-foreground">Cada turno dura {fmt(room.speakSecs)}. {can.moderate ? "Como presidente/a, tú das la palabra desde la sala." : "La presidencia da la palabra en este orden."}</p>
             </TabsContent>
 
             <TabsContent value="agenda" className="mt-4">
@@ -635,10 +640,6 @@ function Congreso() {
               {inVote && !can.vote && !can.agenda && <GhostBtn className="mt-4 w-full" onClick={() => close()}>Ver el resultado de la votación</GhostBtn>}
               {active && !can.agenda && <p className="mt-3 text-xs text-muted-foreground">La presidencia y la secretaría (simuladas) llevan el orden del día.</p>}
 
-              <h3 className="mt-6 font-bold">Lista de oradores</h3>
-              <ul className="mt-3 space-y-2 text-sm">
-                {s.queue.length === 0 ? <li className="text-muted-foreground">Sin solicitudes</li> : s.queue.map((q, i) => <li key={q + i} className="flex gap-2"><span className="font-bold text-primary">{i + 1}</span><span className={q === "Tú" ? "font-semibold" : ""}>{q}</span></li>)}
-              </ul>
             </TabsContent>
 
             <TabsContent value="misiones" className="mt-4">

@@ -10,6 +10,8 @@ export type CouncilRoom = {
   /** Directorio: ID visible, territorio, forma de ingreso, cupo total, administradores, roles únicos ya ocupados y programación. */
   code: string; territory: string; access: RoomAccess; capacity: number;
   admins: { n: string; cargo: string }[]; taken: CouncilRole[]; schedule: RoomSession[];
+  /** Videollamada activada por el administrador; `own` marca las salas creadas por el usuario. */
+  video?: boolean; own?: boolean;
   bill: { title: string; summary: string; author: string; objective: string; duration: string; rules: string[]; yes: number; no: number; abstain: number };
   agenda: string[];
   bench: { n: string; s: string; t: string }[];
@@ -121,4 +123,78 @@ export function hemicycle(n: number) {
   });
   seats.sort((p, q) => q.a - p.a);
   return { size: rows === 2 ? 10 : rows === 3 ? 8.5 : 7, seats };
+}
+
+// ---------- Administración de salas ----------
+
+export type JoinRequest = { id: string; roomId: string; n: string; role: CouncilRole; note: string; own?: boolean };
+export type RoomDraft = {
+  name: string; type: string; territory: string; access: RoomAccess; capacity: number;
+  title: string; summary: string; objective: string; sessionLabel: string; when: string;
+  speakMin: number; xp: number; video: boolean;
+};
+export const ROOM_TYPES = ["Concejo municipal", "Comisión de gobierno", "Congreso simulado", "Asamblea departamental", "Cabildo abierto"];
+export const MIN_CAPACITY = 5;
+export const MAX_CAPACITY = 60;
+const DEFAULT_AGENDA = ["Llamado a lista", "Lectura del proyecto", "Debate", "Votación", "Cierre"];
+
+/** Motivos por los que una sala no puede guardarse (vacío = válida). El cupo nunca baja de los asistentes actuales. */
+export function roomDraftIssues(d: RoomDraft, currentMembers = 0) {
+  const issues: string[] = [];
+  if (d.name.trim().length < 4) issues.push("Escribe el nombre de la sala (mínimo 4 caracteres).");
+  if (d.territory.trim().length < 3) issues.push("Indica el territorio de la sala.");
+  if (!Number.isInteger(d.capacity) || d.capacity < MIN_CAPACITY || d.capacity > MAX_CAPACITY) issues.push(`El cupo debe estar entre ${MIN_CAPACITY} y ${MAX_CAPACITY} curules.`);
+  else if (d.capacity < currentMembers) issues.push(`El cupo no puede ser menor que los ${currentMembers} asistentes actuales.`);
+  if (d.title.trim().length < 8) issues.push("Escribe el proyecto que se va a debatir (mínimo 8 caracteres).");
+  if (d.objective.trim().length < 8) issues.push("Describe el objetivo de la actividad.");
+  if (d.when.trim().length < 3) issues.push("Indica la fecha y hora de la primera sesión.");
+  if (!(d.speakMin >= 1 && d.speakMin <= 10)) issues.push("El turno de palabra debe durar entre 1 y 10 minutos.");
+  return issues;
+}
+
+/** ID visible de una sala nueva: CS + tres letras del territorio + consecutivo que no se repite. */
+export function roomCode(territory: string, existing: string[]) {
+  const letters = territory.normalize("NFD").replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase().padEnd(3, "X");
+  for (let n = existing.length + 1; ; n++) {
+    const code = `CS-${letters}-${String(n).padStart(3, "0")}`;
+    if (!existing.includes(code)) return code;
+  }
+}
+
+/** Sala nueva creada por un administrador: empieza programada, sin asistentes y con todos los roles libres. */
+export function buildRoom(d: RoomDraft, existing: Pick<CouncilRoom, "id" | "code">[], admin: { n: string; cargo: string }): CouncilRoom {
+  let i = existing.length + 1;
+  while (existing.some((r) => r.id === `c${i}`)) i++;
+  return {
+    id: `c${i}`, code: roomCode(d.territory, existing.map((r) => r.code)), own: true, live: false, members: 0, taken: [],
+    admins: [admin], agenda: DEFAULT_AGENDA, bench: [], seed: [],
+    schedule: [{ label: d.sessionLabel.trim() || "Primera sesión", when: d.when.trim(), state: "Programada" }],
+    ...draftFields(d),
+  };
+}
+
+/** Campos de la sala que el administrador puede editar. */
+export function draftFields(d: RoomDraft) {
+  const rules = [`${d.speakMin} min por intervención`, "1 réplica por bancada", "Votación nominal"];
+  return {
+    name: d.name.trim(), type: d.type, territory: d.territory.trim(), access: d.access, capacity: d.capacity,
+    when: d.when.trim(), xp: d.xp, speakSecs: Math.round(d.speakMin * 60), video: d.video,
+    bill: { title: d.title.trim(), summary: d.summary.trim(), author: "Mesa directiva", objective: d.objective.trim(), duration: "45 min", rules, yes: 0, no: 0, abstain: 0 },
+  };
+}
+
+/** Aprobar una solicitud ocupa el cupo del rol pedido; no se aprueba si ese rol ya no tiene cupo. */
+export function approveRequest(room: CouncilRoom, role: CouncilRole): { ok: true; room: CouncilRoom } | { ok: false; error: string } {
+  if (!roleSeats(room).some((seat) => seat.k === role && seat.free > 0)) return { ok: false, error: `El rol ${role} ya no tiene cupo en esta sala.` };
+  return { ok: true, room: { ...room, members: Math.min(room.capacity, room.members + 1), taken: role === "Concejal" ? room.taken : [...room.taken, role] } };
+}
+
+/** Iniciar o finalizar la sesión: actualiza el estado de la sala y de su programación. */
+export function setRoomLive(room: CouncilRoom, live: boolean): CouncilRoom {
+  if (live) {
+    const idx = room.schedule.findIndex((item) => item.state !== "Realizada");
+    return { ...room, live: true, when: "En sesión ahora", schedule: room.schedule.map((item, i) => (i === idx ? { ...item, state: "En curso" as const } : item)) };
+  }
+  const schedule = room.schedule.map((item) => (item.state === "En curso" ? { ...item, state: "Realizada" as const } : item));
+  return { ...room, live: false, schedule, when: schedule.find((item) => item.state === "Programada")?.when ?? "Por programar" };
 }

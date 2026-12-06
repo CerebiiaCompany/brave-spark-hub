@@ -15,3 +15,6 @@
 - Formación keeps the open course and route filter in the URL (`?curso=`, `?ruta=`) so other modules can deep-link.
 - Concejo room: sample attendees and seat geometry are pure functions in `src/lib/council.ts`; the live simulation (timers, feed, votes) stays in the route so a room's data never depends on render timing.
 - Concejo lobby: room data lives in `src/lib/council-rooms.ts`, join/seat rules are pure functions in `src/lib/council.ts`, and the lobby's tab, filters and open room live in the URL (`?vista=`, `?q=`, `?tipo=`, `?estado=`, `?ingreso=`, `?sala=`) so rooms can be deep-linked.
+- Concejo state: rooms, the user's memberships and pending join requests live in `app-store` (`council`), not in the route, so admin changes survive moving between modules; each room's live simulation is created lazily in the route.
+- Concejo admin: `src/components/council-admin.tsx` renders client-only (Radix Switch hydration) and only calls pure rules in `src/lib/council.ts` (`roomDraftIssues`, `buildRoom`, `approveRequest`, `setRoomLive`); the managed room lives in the URL (`?gestion=`).
+- Room video: Twilio Video tokens are signed in `src/lib/video.server.ts` with Web Crypto (no Node SDK, Workers-safe) and served by `getVideoToken`; `twilio-video` is imported dynamically on join so SSR never loads it. The token function has no caller check until accounts exist.
