@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as AppIndexRouteImport } from './routes/app.index'
+import { Route as AppAjedrezRouteImport } from './routes/app.ajedrez'
 import { Route as AppAlianzasRouteImport } from './routes/app.alianzas'
 import { Route as AppCongresoRouteImport } from './routes/app.congreso'
 import { Route as AppDiagnosticoRouteImport } from './routes/app.diagnostico'
@@ -39,6 +40,11 @@ const AppRoute = AppRouteImport.update({
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAjedrezRoute = AppAjedrezRouteImport.update({
+  id: '/ajedrez',
+  path: '/ajedrez',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAlianzasRoute = AppAlianzasRouteImport.update({
@@ -110,6 +116,7 @@ const AppTerritorioRoute = AppTerritorioRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
+  '/app/ajedrez': typeof AppAjedrezRoute
   '/app/alianzas': typeof AppAlianzasRoute
   '/app/congreso': typeof AppCongresoRoute
   '/app/diagnostico': typeof AppDiagnosticoRoute
@@ -127,6 +134,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/app/ajedrez': typeof AppAjedrezRoute
   '/app/alianzas': typeof AppAlianzasRoute
   '/app/congreso': typeof AppCongresoRoute
   '/app/diagnostico': typeof AppDiagnosticoRoute
@@ -146,6 +154,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
+  '/app/ajedrez': typeof AppAjedrezRoute
   '/app/alianzas': typeof AppAlianzasRoute
   '/app/congreso': typeof AppCongresoRoute
   '/app/diagnostico': typeof AppDiagnosticoRoute
@@ -166,6 +175,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/app'
+    | '/app/ajedrez'
     | '/app/alianzas'
     | '/app/congreso'
     | '/app/diagnostico'
@@ -183,6 +193,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/app/ajedrez'
     | '/app/alianzas'
     | '/app/congreso'
     | '/app/diagnostico'
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/app'
+    | '/app/ajedrez'
     | '/app/alianzas'
     | '/app/congreso'
     | '/app/diagnostico'
@@ -243,6 +255,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/app/'
       preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/ajedrez': {
+      id: '/app/ajedrez'
+      path: '/ajedrez'
+      fullPath: '/app/ajedrez'
+      preLoaderRoute: typeof AppAjedrezRouteImport
       parentRoute: typeof AppRoute
     }
     '/app/alianzas': {
@@ -340,6 +359,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppAjedrezRoute: typeof AppAjedrezRoute
   AppAlianzasRoute: typeof AppAlianzasRoute
   AppCongresoRoute: typeof AppCongresoRoute
   AppDiagnosticoRoute: typeof AppDiagnosticoRoute
@@ -357,6 +377,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppAjedrezRoute: AppAjedrezRoute,
   AppAlianzasRoute: AppAlianzasRoute,
   AppCongresoRoute: AppCongresoRoute,
   AppDiagnosticoRoute: AppDiagnosticoRoute,

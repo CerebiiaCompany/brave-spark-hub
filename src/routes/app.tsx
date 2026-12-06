@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
-  Home, BookOpen, Landmark, Building2, Rocket, Lightbulb, Trophy, Brain, Handshake, Target, Search, Map, User, BarChart3, Menu, X, Bell, Flame,
+  Home, BookOpen, Landmark, Building2, Rocket, Lightbulb, Trophy, Brain, Handshake, Target, Search, Map, User, BarChart3, Menu, X, Bell, Flame, ChessKnight,
 } from "lucide-react";
 import { Logo } from "@/components/Brand";
 import { user } from "@/lib/data";
@@ -24,6 +24,7 @@ const nav = [
   { to: "/app/formacion", label: "Mi formación", icon: BookOpen },
   { to: "/app/congreso", label: "Congreso / Concejo", icon: Landmark },
   { to: "/app/gobierno", label: "Laboratorio de Gobierno", icon: Building2 },
+  { to: "/app/ajedrez", label: "Campeonato de Ajedrez", icon: ChessKnight },
   { to: "/app/proyectos", label: "Proyectos", icon: Rocket },
   { to: "/app/incubadora", label: "Incubadora", icon: Lightbulb },
   { to: "/app/retos", label: "Retos", icon: Target },
