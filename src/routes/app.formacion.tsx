@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Award, BookOpen, CheckCircle2, ChevronLeft, Clock, Download, FileText, Lightbulb, LockKeyhole, PlayCircle, X } from "lucide-react";
+import { Award, BookOpen, CheckCircle2, ChevronLeft, Clock, Download, FileText, Lightbulb, LockKeyhole, PlayCircle } from "lucide-react";
 import { courses, paths } from "@/lib/data";
 import { lessonsFor, downloadResourcePdf, type Course } from "@/lib/course-content";
 import { CertificateModal } from "@/components/Certificate";
@@ -32,6 +32,15 @@ function Formacion() {
   const keep = filter === "Todas" ? {} : { ruta: filter };
   const open = (id: string) => navigate({ to: ".", search: { ...keep, curso: id } });
   const list = filter === "Todas" ? courses : courses.filter((c) => c.path === filter);
+  // Un curso abierto ocupa la pantalla completa del módulo (no una ventana emergente).
+  if (selected) {
+    return (
+      <>
+        <CourseViewer key={selected.id} course={selected} onClose={() => navigate({ to: ".", search: keep })} onCert={() => setCert(selected)} />
+        {cert && <CertificateModal course={cert} onClose={() => setCert(null)} />}
+      </>
+    );
+  }
   return (
     <div>
       <PageHeader eyebrow="Rutas y cursos" title="Mi formación" desc="Aprende a tu ritmo. Cada lección suma XP y, al aprobar un curso, obtienes tu certificado." />
@@ -75,7 +84,6 @@ function Formacion() {
           );
         })}
       </div>
-      {selected && <CourseViewer key={selected.id} course={selected} onClose={() => navigate({ to: ".", search: keep })} onCert={() => setCert(selected)} />}
       {cert && <CertificateModal course={cert} onClose={() => setCert(null)} />}
     </div>
   );
@@ -102,12 +110,10 @@ function CourseViewer({ course, onClose, onCert }: { course: Course; onClose: ()
     if (cur + 1 < course.lessons) setCur(cur + 1);
   };
   return (
-    <div className="fixed inset-0 z-[60] flex items-end bg-navy/40 sm:items-center sm:justify-center sm:p-6" role="dialog" aria-modal="true" aria-label={`Curso ${course.title}`}>
-      <div className="max-h-[100dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lift sm:max-h-[94vh] sm:max-w-6xl sm:rounded-2xl sm:p-6">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4">
-          <div className="min-w-0"><Chip>{course.path}</Chip><h2 className="mt-2 text-xl font-bold sm:text-2xl">{course.title}</h2><p className="mt-1 text-sm text-muted-foreground">{course.lessons} lecciones · {course.hours} horas · +{course.lessons * 20} XP</p></div>
-          <button onClick={onClose} className="grid h-11 w-11 place-items-center rounded-lg hover:bg-accent" aria-label="Cerrar curso"><X className="h-5 w-5" /></button>
-        </div>
+    <div>
+      <div>
+        <GhostBtn onClick={onClose}><ChevronLeft className="h-4 w-4" /> Volver a Mi formación</GhostBtn>
+        <div className="mt-4 min-w-0"><Chip>{course.path}</Chip><h1 className="mt-2 text-2xl font-bold sm:text-3xl">{course.title}</h1><p className="mt-1 text-sm text-muted-foreground">{course.lessons} lecciones · {course.hours} horas · +{course.lessons * 20} XP</p></div>
         <div className="mt-4 flex items-center gap-3"><Bar value={(done / course.lessons) * 100} /><span className="text-sm font-bold">{done}/{course.lessons}</span></div>
         {finished && (
           <div className="mt-4 flex flex-col gap-3 rounded-xl border border-success/40 bg-success/10 p-4 sm:flex-row sm:items-center">
@@ -115,7 +121,7 @@ function CourseViewer({ course, onClose, onCert }: { course: Course; onClose: ()
             <PrimaryBtn onClick={onCert}>Ver certificado</PrimaryBtn>
           </div>
         )}
-        <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">
             <video key={cur} src={l.video} controls playsInline className="aspect-video w-full rounded-xl bg-navy" aria-label={`Video: ${l.title}`} />
             <p className="mt-1 text-xs text-muted-foreground">Material audiovisual sobre liderazgo público y participación ciudadana.</p>
@@ -141,9 +147,9 @@ function CourseViewer({ course, onClose, onCert }: { course: Course; onClose: ()
               <PrimaryBtn className="mt-3 w-full sm:w-auto" onClick={complete} disabled={review ? cur + 1 >= course.lessons : pick === null}>{review ? "Siguiente lección" : cur + 1 >= course.lessons ? "Completar y aprobar el curso" : "Completar lección"}</PrimaryBtn>
             </div>
           </div>
-          <div>
+          <div className="rounded-2xl border bg-card p-4 shadow-soft lg:sticky lg:top-20 lg:self-start">
             <h3 className="font-bold">Contenido del curso</h3>
-            <div className="mt-3 max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+            <div className="mt-3 max-h-[60dvh] space-y-2 overflow-y-auto pr-1">
               {lessons.map((x, i) => (
                 <button key={i} disabled={i > done} onClick={() => { setCur(i); setPick(null); }} className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border p-3 text-left disabled:opacity-60 ${i === cur ? "border-primary bg-accent" : "bg-background"}`}>
                   {i < done ? <CheckCircle2 className="h-5 w-5 text-success" /> : i === done ? <PlayCircle className="h-5 w-5 text-primary" /> : <LockKeyhole className="h-4 w-4 text-muted-foreground" />}
