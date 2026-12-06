@@ -15,4 +15,5 @@
 - [x] Administración de salas: crear, editar, programar, iniciar sesión, decidir solicitudes, liberar roles y activar videollamada; pestaña «Turnos» en la sala
 - [ ] Conectar la videollamada con la cuenta de Twilio (faltan las claves TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID y TWILIO_API_KEY_SECRET) y probar una llamada real
 - [ ] Limitar «Administrar» y la videollamada a personas con cuenta (requiere Lovable Cloud)
+- [x] Laboratorio de Gobierno por pasos: contexto, presupuesto, varios imprevistos, voto del Concejo por bancadas, medallas, informe PDF y cuarta actividad
 - [ ] Comunidad, calendario, bienvenida inicial y herramientas de administración

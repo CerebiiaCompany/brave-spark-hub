@@ -1,197 +1,354 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
 import { toast } from "sonner";
-import { RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Download, RotateCcw, Target, Users, XCircle } from "lucide-react";
 import { PageHeader, Panel, Bar, PrimaryBtn, GhostBtn, Chip } from "@/components/ui-kit";
 import { useApp } from "@/lib/app-store";
 import { budgetIssues } from "@/lib/progress";
+import { BANCADA_PASS, GOV_ACTIVITIES, GOV_METRICS, MEDALS, goalPct, medalFor, metricValue, newRun, pendingDecisions, presentPlan, spreadRemainder, type GovActivity, type GovRun } from "@/lib/government";
 import { Slider } from "@/components/ui/slider";
+
+const STEPS = ["Contexto", "Presupuesto", "Decisiones", "Resultado"] as const;
 
 export const Route = createFileRoute("/app/gobierno")({
   head: () => ({
     meta: [
       { title: "Laboratorio de Gobierno — Liderazgo Valiente" },
-      { name: "description", content: "Simulaciones de gobierno: presupuesto, crisis y plan de desarrollo con objetivos e impacto." },
+      { name: "description", content: "Simulaciones de gobierno: reparte el presupuesto, decide ante imprevistos y defiende tu plan ante el Concejo." },
       { property: "og:title", content: "Laboratorio de Gobierno — Liderazgo Valiente" },
       { property: "og:description", content: "Simulaciones de gobierno con decisiones, objetivos e impacto." },
       { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
     ],
   }),
+  // La actividad abierta y su paso viven en la URL para poder volver atrás y enlazar.
+  validateSearch: (s: Record<string, unknown>): { actividad?: string; paso?: number } => ({
+    ...(typeof s["actividad"] === "string" ? { actividad: s["actividad"] } : {}),
+    ...(Number.isInteger(Number(s["paso"])) && s["paso"] !== undefined ? { paso: Number(s["paso"]) } : {}),
+  }),
   component: Gobierno,
 });
 
-type Item = { k: string; l: string; goal: string; min: number; impact: { aprob: number; empleo: number; seguridad: number; bienestar: number } };
-type Metric = "aprob" | "empleo" | "seguridad" | "bienestar";
-type Choice = { label: string; note: string; effect: Partial<Record<Metric, number>> };
-type Activity = { id: string; title: string; role: string; budget: string; xp: number; context: string; event: string; choices: [Choice, Choice]; items: Item[] };
+const SLIDER_MAX = 60;
+const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
-const activities: Activity[] = [
-  { id: "pres", title: "Presupuesto municipal", role: "Alcalde/sa de Villa Esperanza", budget: "$100.000 millones", xp: 120,
-    context: "Distribuye el presupuesto anual cumpliendo el mínimo de cada sector.",
-    event: "Una ola invernal afecta 3 barrios. ¿Cómo respondes?",
-    choices: [
-      { label: "Declarar calamidad y atender de inmediato", note: "La gente valora la respuesta rápida, pero se frenan algunas obras.", effect: { aprob: 8, bienestar: 6, empleo: -4 } },
-      { label: "Mantener el plan y pedir ayuda al departamento", note: "Las obras siguen, pero los barrios afectados sienten abandono.", effect: { empleo: 4, aprob: -8, bienestar: -4 } },
-    ],
-    items: [
-      { k: "educacion", l: "Educación", goal: "Cobertura escolar del 95%", min: 15, impact: { aprob: 0.5, empleo: 0.2, seguridad: 0.1, bienestar: 0.6 } },
-      { k: "salud", l: "Salud", goal: "Reducir tiempos de atención 30%", min: 12, impact: { aprob: 0.4, empleo: 0.1, seguridad: 0.1, bienestar: 0.7 } },
-      { k: "empleo", l: "Empleo juvenil", goal: "2.000 empleos para jóvenes", min: 10, impact: { aprob: 0.3, empleo: 0.8, seguridad: 0.2, bienestar: 0.3 } },
-      { k: "seguridad", l: "Seguridad", goal: "Bajar hurtos 20%", min: 10, impact: { aprob: 0.3, empleo: 0.1, seguridad: 0.9, bienestar: 0.2 } },
-      { k: "infra", l: "Infraestructura", goal: "Pavimentar 40 km de vías", min: 8, impact: { aprob: 0.2, empleo: 0.5, seguridad: 0.2, bienestar: 0.3 } },
-      { k: "emerg", l: "Gestión del riesgo", goal: "Atender 100% de emergencias", min: 3, impact: { aprob: 0.3, empleo: 0, seguridad: 0.4, bienestar: 0.5 } },
-    ] },
-  { id: "crisis", title: "Gestión de crisis migratoria", role: "Gobernador/a de frontera", budget: "$40.000 millones", xp: 150,
-    context: "Llegan 5.000 personas migrantes en un mes. Prioriza la respuesta.",
-    event: "Un medio publica que los albergues están saturados. La presión ciudadana aumenta.",
-    choices: [
-      { label: "Abrir un albergue adicional con cooperación internacional", note: "Mejora la atención y exige coordinar más actores.", effect: { bienestar: 8, aprob: 4, seguridad: -3 } },
-      { label: "Reforzar controles y limitar nuevos ingresos", note: "Baja la presión inmediata, pero deja familias sin atención.", effect: { seguridad: 8, bienestar: -8, aprob: -2 } },
-    ],
-    items: [
-      { k: "albergue", l: "Albergues temporales", goal: "3.000 cupos dignos", min: 15, impact: { aprob: 0.3, empleo: 0, seguridad: 0.3, bienestar: 0.8 } },
-      { k: "salud", l: "Atención en salud", goal: "Vacunación del 90%", min: 15, impact: { aprob: 0.4, empleo: 0, seguridad: 0.1, bienestar: 0.8 } },
-      { k: "integ", l: "Integración laboral", goal: "1.000 personas con empleo", min: 10, impact: { aprob: 0.2, empleo: 0.9, seguridad: 0.3, bienestar: 0.4 } },
-      { k: "educ", l: "Cupos escolares", goal: "Todos los niños estudiando", min: 10, impact: { aprob: 0.4, empleo: 0.1, seguridad: 0.2, bienestar: 0.6 } },
-      { k: "control", l: "Control y registro", goal: "Registro del 100%", min: 10, impact: { aprob: 0.3, empleo: 0.1, seguridad: 0.8, bienestar: 0.1 } },
-    ] },
-  { id: "plan", title: "Plan de desarrollo juvenil", role: "Secretario/a de Juventud", budget: "$15.000 millones", xp: 100,
-    context: "Diseña el plan cuatrienal para la juventud del municipio.",
-    event: "La Plataforma de Juventudes exige más participación en las decisiones.",
-    choices: [
-      { label: "Crear una mesa de concertación con voto", note: "El plan tarda más, pero gana legitimidad.", effect: { aprob: 10, bienestar: 3, empleo: -3 } },
-      { label: "Hacer una consulta informativa y seguir el cronograma", note: "Se cumple el calendario, pero crece la desconfianza.", effect: { empleo: 3, aprob: -8 } },
-    ],
-    items: [
-      { k: "partic", l: "Participación", goal: "Consejo de juventud activo", min: 10, impact: { aprob: 0.7, empleo: 0.1, seguridad: 0.1, bienestar: 0.3 } },
-      { k: "empre", l: "Emprendimiento", goal: "200 emprendimientos financiados", min: 10, impact: { aprob: 0.3, empleo: 0.8, seguridad: 0.1, bienestar: 0.3 } },
-      { k: "cultura", l: "Cultura y deporte", goal: "10 escuelas deportivas", min: 10, impact: { aprob: 0.4, empleo: 0.2, seguridad: 0.4, bienestar: 0.6 } },
-      { k: "mental", l: "Salud mental", goal: "Línea de atención 24/7", min: 5, impact: { aprob: 0.3, empleo: 0, seguridad: 0.2, bienestar: 0.9 } },
-    ] },
-];
-
-const metrics = [["aprob", "Aprobación ciudadana"], ["empleo", "Empleo"], ["seguridad", "Seguridad"], ["bienestar", "Bienestar social"]] as const;
-
-function initial(a: Activity) {
-  const even = Math.floor(100 / a.items.length);
-  const r: Record<string, number> = {};
-  a.items.forEach((it, i) => (r[it.k] = i === 0 ? 100 - even * (a.items.length - 1) : even));
-  return r;
+async function downloadReport(act: GovActivity, run: GovRun, author: string) {
+  if (!run.result) return;
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF();
+  let y = 20;
+  const line = (text: string, size = 11, gap = 7) => { doc.setFontSize(size); for (const part of doc.splitTextToSize(text, 175) as string[]) { if (y > 280) { doc.addPage(); y = 20; } doc.text(part, 18, y); y += gap; } };
+  line("Informe de gestión — Laboratorio de Gobierno", 16, 9);
+  line(`${act.title} · ${act.role}`, 12);
+  line(`Presentado por ${author} · Presupuesto ${act.budget}`);
+  y += 3;
+  line(`Resultado: ${run.result.approved ? "APROBADO" : "NEGADO"} por el Concejo (${run.result.yes} a favor, ${run.result.no} en contra) · Puntaje ${run.result.score}/100${medalFor(run.result.score) ? ` · Medalla ${medalFor(run.result.score)?.name}` : ""}`);
+  y += 3; line("Indicadores", 13, 8);
+  for (const m of GOV_METRICS) line(`• ${m.l}: ${metricValue(act, run, m.k)}/100`);
+  y += 3; line("Reparto del presupuesto y metas", 13, 8);
+  for (const it of act.items) line(`• ${it.l}: ${run.alloc[it.k] ?? 0}% — ${it.goal} (avance ${goalPct(it, run.alloc)}%)`);
+  y += 3; line("Decisiones", 13, 8);
+  act.events.forEach((ev, i) => { const p = run.picks[i]; line(`• ${ev.title}: ${p == null ? "sin decidir" : ev.choices[p]?.label ?? ""}`); });
+  y += 3; line("Ejercicio de simulación con fines pedagógicos. Las cifras no corresponden a un presupuesto real.", 9, 5);
+  doc.save(`informe-${act.id}.pdf`);
 }
 
 function Gobierno() {
   const app = useApp();
-  const [actId, setActId] = useState(activities[0]!.id);
-  const act = activities.find((a) => a.id === actId)!;
-  const [alloc, setAlloc] = useState<Record<string, Record<string, number>>>(() => Object.fromEntries(activities.map((a) => [a.id, initial(a)])));
-  const [choice, setChoice] = useState<Record<string, number>>({});
-  const [done, setDone] = useState<Record<string, number>>({});
-  const [result, setResult] = useState<Record<string, { score: number; best: boolean }>>({});
-  const b = alloc[actId]!;
-  const total = Object.values(b).reduce((a, c) => a + c, 0);
-  const n = act.items.length;
-  const picked = choice[actId] === undefined ? undefined : act.choices[choice[actId]!];
-  const calc = (key: Metric) => Math.max(0, Math.min(100, Math.round(act.items.reduce((a, s) => a + (b[s.k] ?? 0) * s.impact[key], 0) * (n / 2.2)) + (picked?.effect[key] ?? 0)));
-  const goalPct = (it: Item) => Math.min(100, Math.round(((b[it.k] ?? 0) / Math.max(it.min * 1.8, 1)) * 100));
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const act = GOV_ACTIVITIES.find((a) => a.id === search.actividad);
+  const go = (actividad?: string, paso?: number) => { void navigate({ to: ".", search: actividad ? { actividad, ...(paso && paso > 1 ? { paso } : {}) } : {} }); window.scrollTo({ top: 0 }); };
+
+  if (!act) {
+    const runs = GOV_ACTIVITIES.map((a) => app.gov[a.id]);
+    const approved = runs.filter((r) => r?.approvedOnce).length;
+    const bests = runs.flatMap((r) => (r?.best != null ? [r.best] : []));
+    return (
+      <div>
+        <PageHeader eyebrow="Simulación" title="Laboratorio de Gobierno" desc="Asume un cargo público, reparte el presupuesto, decide ante los imprevistos y defiende tu plan ante el Concejo." />
+        <dl className="grid grid-cols-3 gap-2 text-center">
+          {[["Planes aprobados", `${approved}/${GOV_ACTIVITIES.length}`], ["Mejor puntaje", bests.length ? `${Math.max(...bests)}/100` : "—"], ["Medallas", String(bests.filter((b) => medalFor(b)).length)]].map(([name, value]) => (
+            <div key={name} className="rounded-2xl bg-secondary p-3"><dd className="text-xl font-bold text-primary sm:text-2xl">{value}</dd><dt className="text-xs text-muted-foreground">{name}</dt></div>
+          ))}
+        </dl>
+        <Panel className="mt-4">
+          <h2 className="font-bold">¿Cómo funciona?</h2>
+          <ol className="mt-3 grid gap-3 text-sm sm:grid-cols-4">
+            {["Lee tu cargo, la misión y a quién afectan tus decisiones.", "Reparte el 100% del presupuesto respetando los mínimos legales.", "Decide cómo responder a los imprevistos del año.", "Presenta el plan: las bancadas del Concejo votan según tus resultados."].map((text, i) => (
+              <li key={text} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2"><span className="grid h-6 w-6 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{i + 1}</span><span className="text-muted-foreground"><b className="text-foreground">{STEPS[i]}.</b> {text}</span></li>
+            ))}
+          </ol>
+        </Panel>
+        <ul className="mt-5 grid gap-4 md:grid-cols-2">
+          {GOV_ACTIVITIES.map((a) => {
+            const run = app.gov[a.id];
+            const medal = run?.best != null ? medalFor(run.best) : null;
+            return (
+              <li key={a.id}>
+                <Panel className="card-hover flex h-full flex-col">
+                  <div className="flex flex-wrap gap-2">
+                    {run?.approvedOnce ? <Chip tone="success">✓ Aprobado · mejor {run.best}/100</Chip> : run ? <Chip tone="warning">En curso</Chip> : <Chip>Sin empezar</Chip>}
+                    {medal && <Chip tone="gold">{medal.icon} {medal.name}</Chip>}
+                    <Chip tone="gold">+{a.xp} XP</Chip>
+                  </div>
+                  <h3 className="mt-3 text-xl font-bold">{a.title}</h3>
+                  <p className="mt-1 text-sm font-semibold text-primary">{a.role}</p>
+                  <p className="mt-2 flex-1 text-sm text-muted-foreground">{a.mission}</p>
+                  <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"><span>💰 {a.budget}</span><span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{a.minutes} min</span><span>{a.items.length} sectores · {a.events.length} imprevistos</span>{run && run.tries > 0 && <span>{run.tries} {run.tries === 1 ? "presentación" : "presentaciones"}</span>}</p>
+                  <PrimaryBtn className="mt-4 w-full sm:w-auto sm:self-start" onClick={() => go(a.id, run?.result ? 4 : 1)} aria-label={`${run?.result ? "Ver resultado de" : run ? "Continuar" : "Empezar"} ${a.title}`}>{run?.result ? "Ver resultado" : run ? "Continuar" : "Empezar"}<ArrowRight className="h-4 w-4" /></PrimaryBtn>
+                </Panel>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
+
+  const run = app.gov[act.id] ?? newRun(act);
+  const patch = (fn: (r: GovRun) => Partial<GovRun>) => app.set((st) => { const cur = st.gov[act.id] ?? newRun(act); return { gov: { ...st.gov, [act.id]: { ...cur, ...fn(cur) } } }; });
+  const b = run.alloc;
+  const total = act.items.reduce((sum, it) => sum + (b[it.k] ?? 0), 0);
   const issues = budgetIssues(b, act.items);
-  const goalsMet = act.items.filter((it) => goalPct(it) >= 100).length;
-  const res = result[actId];
-  const change = (k: string, x: number) => {
-    const current = b[k] ?? 0;
-    // No se puede asignar más del 100% del presupuesto.
-    const capped = Math.min(x, current + (100 - total));
-    setAlloc({ ...alloc, [actId]: { ...b, [k]: Math.max(0, capped) } });
-    if (res) setResult(({ [actId]: _r, ...rest }) => rest);
+  const pending = pendingDecisions(run);
+  const values = GOV_METRICS.map((m) => ({ ...m, v: metricValue(act, run, m.k) }));
+  const preview = presentPlan(act, run);
+  // Solo se llega a un paso cuando los anteriores están completos.
+  const reach = issues.length > 0 ? 2 : pending > 0 ? 3 : run.result ? 4 : 3;
+  const step = Math.min(Math.max(search.paso ?? 1, 1), reach);
+
+  const change = (k: string, x: number) => patch((r) => ({ alloc: { ...r.alloc, [k]: Math.max(0, Math.min(x, (r.alloc[k] ?? 0) + (100 - act.items.reduce((sum, it) => sum + (r.alloc[it.k] ?? 0), 0)))) }, result: null }));
+  const present = () => {
+    if (issues.length) { toast.error(issues[0] ?? ""); go(act.id, 2); return; }
+    if (pending) { toast.error("Responde todos los imprevistos antes de presentar"); return; }
+    const result = presentPlan(act, run);
+    patch((r) => ({ result, tries: r.tries + 1, best: Math.max(r.best ?? 0, result.score), approvedOnce: r.approvedOnce || result.approved }));
+    if (result.approved && !run.approvedOnce) app.gain(act.xp, `${act.title}: plan aprobado con ${result.score}/100`);
+    else if (result.approved) toast(result.score > (run.best ?? 0) ? `Nuevo mejor puntaje: ${result.score}/100` : `Plan aprobado con ${result.score}/100 (tu mejor: ${run.best}/100)`);
+    else toast.error(`El Concejo negó el plan: ${result.yes} votos a favor y ${result.no} en contra`);
+    go(act.id, 4);
   };
-  const submit = () => {
-    if (issues.length) { toast.error(issues[0]!); return; }
-    if (!picked) { toast.error("Decide cómo responder al evento antes de presentar"); return; }
-    const score = Math.round(metrics.reduce((a, [k]) => a + calc(k), 0) / metrics.length);
-    const prev = done[actId];
-    setResult({ ...result, [actId]: { score, best: prev === undefined || score > prev } });
-    if (prev === undefined) app.gain(act.xp, `${act.title}: plan aprobado con ${score}/100`);
-    else toast(score > prev ? `Nuevo mejor puntaje: ${score}/100` : `Puntaje ${score}/100 (tu mejor: ${prev}/100)`);
-    setDone({ ...done, [actId]: Math.max(prev ?? 0, score) });
-  };
-  const weakest = [...metrics].sort((x, y) => calc(x[0]) - calc(y[0]))[0]!;
+
+  const board = (
+    <div className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+      <Panel>
+        <h3 className="flex items-center gap-2 font-bold"><Target className="h-4 w-4 text-primary" />Tablero en vivo</h3>
+        <ul className="mt-3 space-y-3">
+          {values.map((m) => (
+            <li key={m.k}>
+              <div className="flex justify-between gap-2 text-sm"><span className="text-muted-foreground">{m.l}</span><span className={`font-bold ${m.v >= BANCADA_PASS ? "text-success" : "text-coral"}`}>{m.v}</span></div>
+              <Bar value={m.v} className="mt-1" />
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <Panel>
+        <h3 className="flex items-center gap-2 font-bold"><Users className="h-4 w-4 text-primary" />Así votaría el Concejo</h3>
+        <ul className="mt-3 space-y-2 text-sm">
+          {values.map((m) => (
+            <li key={m.k} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+              {m.v >= BANCADA_PASS ? <CheckCircle2 className="h-4 w-4 text-success" /> : <XCircle className="h-4 w-4 text-coral" />}
+              <span className="min-w-0 truncate">{m.bancada}</span><span className="text-xs text-muted-foreground">{m.seats} curules</span>
+            </li>
+          ))}
+        </ul>
+        <p className={`mt-3 rounded-xl p-2.5 text-sm font-semibold ${preview.approved ? "bg-success/10 text-success" : "bg-coral/10 text-coral"}`}>{preview.yes} a favor · {preview.no} en contra</p>
+        <p className="mt-2 text-xs text-muted-foreground">Cada bancada apoya el plan si su indicador llega a {BANCADA_PASS}.</p>
+      </Panel>
+    </div>
+  );
 
   return (
     <div>
-      <PageHeader eyebrow="Simulación" title="Laboratorio de Gobierno" desc="Asume distintos cargos públicos. Reparte el presupuesto, responde al evento y presenta tu plan." />
-      <div className="grid gap-3 sm:grid-cols-3">
-        {activities.map((a) => (
-          <button key={a.id} onClick={() => setActId(a.id)} className={`rounded-2xl border p-4 text-left transition ${a.id === actId ? "border-primary bg-accent ring-2 ring-primary/30" : "bg-card hover:bg-accent/50"}`}>
-            <div className="flex items-center justify-between gap-2"><Chip tone={done[a.id] !== undefined ? "success" : "accent"}>{done[a.id] !== undefined ? `✓ Mejor: ${done[a.id]}/100` : `+${a.xp} XP`}</Chip></div>
-            <p className="mt-3 font-bold">{a.title}</p>
-            <p className="text-xs text-muted-foreground">{a.role} · {a.budget}</p>
-          </button>
-        ))}
-      </div>
+      <GhostBtn onClick={() => go()}><ArrowLeft className="h-4 w-4" />Volver al laboratorio</GhostBtn>
+      <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-primary">{act.role}</p>
+      <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{act.title}</h1>
 
-      <Panel className="mt-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-primary">Tu cargo: {act.role}</p>
-        <p className="mt-1 text-sm">{act.context}</p>
-        <ol className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
-          <li className={issues.length === 0 ? "font-semibold text-success" : ""}>{issues.length === 0 ? "✓" : "1."} Reparte el 100% respetando los mínimos</li>
-          <li className={picked ? "font-semibold text-success" : ""}>{picked ? "✓" : "2."} Responde al evento</li>
-          <li className={res ? "font-semibold text-success" : ""}>{res ? "✓" : "3."} Presenta tu plan al Concejo</li>
-        </ol>
-      </Panel>
+      <ol className="mt-4 grid grid-cols-4 gap-1.5 sm:gap-2" aria-label="Pasos de la actividad">
+        {STEPS.map((name, i) => {
+          const n = i + 1; const open = n <= reach;
+          return (
+            <li key={name} className="min-w-0">
+              <button type="button" disabled={!open} aria-current={n === step ? "step" : undefined} onClick={() => go(act.id, n)}
+                className={`flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-1.5 py-2 text-xs font-semibold transition sm:gap-2 sm:text-sm ${n === step ? "border-primary bg-primary text-primary-foreground" : open ? "bg-card hover:bg-accent" : "bg-secondary text-muted-foreground opacity-70"}`}>
+                <span className="shrink-0">{n < step ? "✓" : `${n}.`}</span><span className="truncate">{name}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
 
-      <div className="mt-4 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-        <Panel>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"><h3 className="font-bold">Presupuesto · {act.budget}</h3><span className={`text-sm font-bold ${total !== 100 ? "text-destructive" : "text-success"}`}>{total}% asignado</span></div>
-          <p className="mt-1 text-xs text-muted-foreground" role="status">{total < 100 ? `Te falta asignar ${100 - total}%. Para subir un sector cuando llegues al 100%, baja primero otro.` : "Asignaste todo el presupuesto. Para subir un sector, baja primero otro."}</p>
-          <div className="mt-5 space-y-5">
-            {act.items.map((s) => {
-              const v = b[s.k] ?? 0; const under = v < s.min;
-              return (
-                <div key={s.k} className="rounded-xl border p-4">
-                  <div className="mb-1 flex flex-wrap justify-between gap-2 text-sm"><span className="font-semibold">{s.l}</span><span className={`font-bold ${under ? "text-coral" : ""}`}>{v}% <span className="text-xs font-normal text-muted-foreground">(mín. {s.min}%)</span></span></div>
-                  <p className="mb-3 text-xs text-muted-foreground">🎯 Objetivo: {s.goal}</p>
-                  <Slider aria-label={s.l} value={[v]} max={60} step={1} onValueChange={([x]) => change(s.k, x ?? 0)} />
-                  <div className="mt-3 flex items-center gap-2 text-xs"><span className="w-20 shrink-0 text-muted-foreground">Meta {goalPct(s)}%</span><Bar value={goalPct(s)} /></div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {metrics.filter(([k]) => s.impact[k] >= 0.4).map(([k, l]) => <Chip key={k} tone="success">↑ {l}</Chip>)}
-                    {under && <Chip tone="coral">Bajo el mínimo legal</Chip>}
+      {step === 1 && (
+        <div className="mt-5 grid gap-5 lg:grid-cols-3">
+          <Panel className="lg:col-span-2">
+            <h2 className="text-lg font-bold">La situación</h2>
+            <p className="mt-2 text-sm">{act.context}</p>
+            <h3 className="mt-5 font-bold">Tu misión</h3>
+            <p className="mt-2 rounded-xl bg-accent/60 p-3 text-sm">{act.mission}</p>
+            <h3 className="mt-5 font-bold">Sectores y metas</h3>
+            <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+              {act.items.map((it) => <li key={it.k} className="rounded-xl border p-3 text-sm"><p className="font-semibold">{it.l}</p><p className="mt-0.5 text-xs text-muted-foreground">🎯 {it.goal} · mínimo legal {it.min}%</p></li>)}
+            </ul>
+            <PrimaryBtn className="mt-6 w-full sm:w-auto" onClick={() => go(act.id, 2)}>{app.gov[act.id] ? "Seguir con el presupuesto" : "Empezar a repartir"}<ArrowRight className="h-4 w-4" /></PrimaryBtn>
+          </Panel>
+          <div className="min-w-0 space-y-4">
+            <Panel>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                {[["Presupuesto", act.budget], ["Duración", `${act.minutes} min`], ["Imprevistos", String(act.events.length)], ["Recompensa", `+${act.xp} XP`]].map(([k, v]) => <div key={k} className="rounded-xl bg-secondary p-3"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-semibold">{v}</dd></div>)}
+              </dl>
+            </Panel>
+            <Panel>
+              <h3 className="font-bold">Quiénes te observan</h3>
+              <ul className="mt-3 space-y-2 text-sm">
+                {act.actors.map((ac) => <li key={ac.n} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2"><span className="text-lg">{ac.icon}</span><span><span className="block font-semibold">{ac.n}</span><span className="block text-xs text-muted-foreground">Les importa: {GOV_METRICS.find((m) => m.k === ac.cares)?.l.toLowerCase()}</span></span></li>)}
+              </ul>
+            </Panel>
+            <Panel>
+              <h3 className="font-bold">Medallas</h3>
+              <ul className="mt-2 space-y-1 text-sm">{MEDALS.map((m) => <li key={m.name}>{m.icon} {m.name}: {m.min} puntos o más</li>)}</ul>
+            </Panel>
+          </div>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
+          <Panel>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"><h2 className="font-bold">Presupuesto · {act.budget}</h2><span className={`text-sm font-bold ${total !== 100 ? "text-destructive" : "text-success"}`}>{total}% asignado</span></div>
+            <p className="mt-1 text-xs text-muted-foreground" role="status">{total < 100 ? `Te falta asignar ${100 - total}%.` : "Asignaste todo el presupuesto. Para subir un sector, baja primero otro."} No alcanza para cumplir todas las metas: decide qué priorizar.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <GhostBtn onClick={() => patch(() => ({ alloc: Object.fromEntries(act.items.map((it) => [it.k, it.min])), result: null }))}>Dejar solo los mínimos</GhostBtn>
+              <GhostBtn disabled={total >= 100} onClick={() => patch((r) => ({ alloc: spreadRemainder(act.items, r.alloc, SLIDER_MAX), result: null }))}>Repartir lo que falta</GhostBtn>
+            </div>
+            <div className="mt-5 space-y-4">
+              {act.items.map((s) => {
+                const v = b[s.k] ?? 0; const under = v < s.min; const pct = goalPct(s, b);
+                return (
+                  <div key={s.k} className="rounded-xl border p-4">
+                    <div className="mb-1 flex flex-wrap justify-between gap-2 text-sm"><span className="font-semibold">{s.l}</span><span className={`font-bold ${under ? "text-coral" : ""}`}>{v}% <span className="text-xs font-normal text-muted-foreground">(mín. {s.min}% · meta {s.target}%)</span></span></div>
+                    <p className="mb-3 text-xs text-muted-foreground">🎯 Objetivo: {s.goal}</p>
+                    <Slider aria-label={s.l} value={[v]} max={SLIDER_MAX} step={1} onValueChange={([x]) => change(s.k, x ?? 0)} />
+                    <div className="mt-3 flex items-center gap-2 text-xs"><span className="w-24 shrink-0 text-muted-foreground">{pct >= 100 ? "✓ Meta cumplida" : `Meta ${pct}%`}</span><Bar value={pct} /></div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {GOV_METRICS.filter((m) => s.impact[m.k] >= 0.4).map((m) => <Chip key={m.k} tone="success">↑ {m.l}</Chip>)}
+                      {under && <Chip tone="coral">Bajo el mínimo legal</Chip>}
+                    </div>
                   </div>
-                </div>
+                );
+              })}
+            </div>
+            {issues.length > 0 && <p role="alert" className="mt-4 rounded-xl bg-coral/10 p-3 text-sm text-coral">Pendiente: {issues.join(" · ")}</p>}
+            <div className="mt-5 grid gap-2 sm:flex">
+              <PrimaryBtn disabled={issues.length > 0} onClick={() => go(act.id, 3)}>Continuar a las decisiones<ArrowRight className="h-4 w-4" /></PrimaryBtn>
+              <GhostBtn onClick={() => patch(() => ({ alloc: newRun(act).alloc, result: null }))}><RotateCcw className="h-4 w-4" />Restablecer</GhostBtn>
+            </div>
+          </Panel>
+          {board}
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
+          <div className="min-w-0 space-y-4">
+            {act.events.map((ev, i) => {
+              const p = run.picks[i]; const chosen = p == null ? null : ev.choices[p];
+              return (
+                <Panel key={ev.title} className={chosen ? "" : "border-primary/40 bg-accent/40"}>
+                  <p className="text-xs font-semibold uppercase tracking-widest text-primary">📰 Imprevisto {i + 1} de {act.events.length}{chosen ? " · decidido" : ""}</p>
+                  <h2 className="mt-1 text-lg font-bold">{ev.title}</h2>
+                  <p className="mt-1 text-sm">{ev.text}</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2" role="group" aria-label={`Respuesta a: ${ev.title}`}>
+                    {ev.choices.map((c, ci) => (
+                      <button key={c.label} type="button" aria-pressed={p === ci} onClick={() => patch((r) => ({ picks: r.picks.map((x, xi) => (xi === i ? ci : x)), result: null }))}
+                        className={`min-h-11 rounded-xl border p-3 text-left text-sm transition ${p === ci ? "border-primary bg-background font-semibold ring-2 ring-primary/30" : "bg-background/70 hover:bg-background"}`}>{c.label}</button>
+                    ))}
+                  </div>
+                  {chosen && (
+                    <div className="mt-3 rounded-xl bg-secondary p-3">
+                      <p className="text-sm">{chosen.note}</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">{GOV_METRICS.flatMap((m) => { const e = chosen.effect[m.k]; return e ? [<Chip key={m.k} tone={e > 0 ? "success" : "coral"}>{signed(e)} {m.l}</Chip>] : []; })}</div>
+                    </div>
+                  )}
+                </Panel>
               );
             })}
-          </div>
-          <div className="mt-6 grid gap-2 sm:flex">
-            <PrimaryBtn onClick={submit}>Presentar al Concejo</PrimaryBtn>
-            <GhostBtn onClick={() => { setAlloc({ ...alloc, [actId]: initial(act) }); setChoice(({ [actId]: _c, ...rest }) => rest); setResult(({ [actId]: _r, ...rest }) => rest); }}><RotateCcw className="h-4 w-4" />Restablecer</GhostBtn>
-          </div>
-          {(issues.length > 0 || !picked) && <p className="mt-2 text-xs text-muted-foreground">Pendiente: {[...issues, ...(picked ? [] : ["responder al evento"])].join(" · ")}</p>}
-        </Panel>
-        <div className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-          <Panel className="bg-accent">
-            <p className="text-sm font-semibold text-accent-foreground">📰 Evento</p>
-            <p className="mt-1 text-sm">{act.event}</p>
-            <div className="mt-3 space-y-2">
-              {act.choices.map((c, i) => (
-                <button key={c.label} onClick={() => { setChoice({ ...choice, [actId]: i }); if (res) setResult(({ [actId]: _r, ...rest }) => rest); }} className={`w-full rounded-xl border p-3 text-left text-sm transition ${choice[actId] === i ? "border-primary bg-background font-semibold" : "bg-background/60 hover:bg-background"}`}>{c.label}</button>
-              ))}
-            </div>
-            {picked && <p className="mt-3 text-xs text-muted-foreground">{picked.note}</p>}
-          </Panel>
-          {res && (
-            <Panel className="border-success/40 bg-success/10">
-              <p className="text-xs font-semibold uppercase tracking-widest text-success">Plan aprobado</p>
-              <p className="mt-1 font-display text-3xl font-bold">{res.score}/100</p>
-              <p className="mt-2 text-sm">{goalsMet} de {n} metas cumplidas. Tu punto más débil es <b>{weakest[1].toLowerCase()}</b> ({calc(weakest[0])}).</p>
-              <p className="mt-2 text-xs text-muted-foreground">Ajusta el reparto y vuelve a presentarlo para mejorar tu puntaje.</p>
+            <Panel>
+              <h2 className="font-bold">Presentar al Concejo</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{pending > 0 ? `Te ${pending === 1 ? "falta 1 decisión" : `faltan ${pending} decisiones`} por tomar.` : `Con tus resultados actuales el plan ${preview.approved ? "sería aprobado" : "sería negado"}: ${preview.yes} a favor y ${preview.no} en contra. Aún puedes ajustar el presupuesto.`}</p>
+              <div className="mt-4 grid gap-2 sm:flex">
+                <PrimaryBtn disabled={pending > 0} onClick={present}>Presentar al Concejo</PrimaryBtn>
+                <GhostBtn onClick={() => go(act.id, 2)}><ArrowLeft className="h-4 w-4" />Ajustar presupuesto</GhostBtn>
+              </div>
             </Panel>
-          )}
-          {metrics.map(([k, l]) => (
-            <Panel key={k}>
-              <div className="flex justify-between"><span className="text-sm text-muted-foreground">{l}</span><span className="font-display text-2xl font-bold">{calc(k)}</span></div>
-              <Bar value={calc(k)} className="mt-3" />
-            </Panel>
-          ))}
+          </div>
+          {board}
         </div>
-      </div>
+      )}
+
+      {step === 4 && run.result && (() => {
+        const res = run.result; const medal = medalFor(res.score);
+        const weakest = [...values].sort((x, y) => x.v - y.v)[0];
+        const goalsMet = act.items.filter((it) => goalPct(it, b) >= 100);
+        return (
+          <div className="mt-5 grid gap-5 lg:grid-cols-3">
+            <div className="min-w-0 space-y-5 lg:col-span-2">
+              <Panel className={res.approved ? "border-success/40 bg-success/10" : "border-coral/40 bg-coral/10"}>
+                <p className={`text-xs font-semibold uppercase tracking-widest ${res.approved ? "text-success" : "text-coral"}`}>{res.approved ? "Plan aprobado" : "Plan negado"}</p>
+                <h2 className="mt-1 text-xl font-bold sm:text-2xl">El Concejo votó {res.yes} a favor y {res.no} en contra</h2>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <p className="font-display text-4xl font-bold">{res.score}<span className="text-lg text-muted-foreground">/100</span></p>
+                  {medal ? <Chip tone="gold">{medal.icon} Medalla de {medal.name}</Chip> : <Chip>Sin medalla (desde {MEDALS[MEDALS.length - 1]?.min} puntos)</Chip>}
+                  {run.best != null && <Chip tone="accent">Tu mejor: {run.best}/100 · {run.tries} {run.tries === 1 ? "presentación" : "presentaciones"}</Chip>}
+                </div>
+                <p className="mt-3 text-sm">{res.approved ? `Cumpliste ${goalsMet.length} de ${act.items.length} metas.` : "Necesitas el apoyo de más bancadas: sube los indicadores que quedaron por debajo de " + BANCADA_PASS + "."}{weakest ? ` Tu punto más débil es ${weakest.l.toLowerCase()} (${weakest.v}).` : ""}</p>
+                <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">
+                  <PrimaryBtn onClick={() => go(act.id, 2)}><RotateCcw className="h-4 w-4" />{res.approved ? "Mejorar mi plan" : "Ajustar y volver a presentar"}</PrimaryBtn>
+                  <GhostBtn onClick={() => { void downloadReport(act, run, app.profile.name); }}><Download className="h-4 w-4" />Descargar informe (PDF)</GhostBtn>
+                  <GhostBtn onClick={() => go()}>Otra actividad</GhostBtn>
+                </div>
+              </Panel>
+              <Panel>
+                <h3 className="font-bold">Voto por bancadas</h3>
+                <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {values.map((m) => (
+                    <li key={m.k} className="rounded-xl border p-3 text-sm">
+                      <p className="flex items-center gap-2 font-semibold">{m.v >= BANCADA_PASS ? <CheckCircle2 className="h-4 w-4 shrink-0 text-success" /> : <XCircle className="h-4 w-4 shrink-0 text-coral" />}<span className="min-w-0 truncate">{m.bancada}</span></p>
+                      <p className="mt-1 text-xs text-muted-foreground">{m.seats} curules · votó {m.v >= BANCADA_PASS ? "a favor" : "en contra"} · {m.l}: {m.v}</p>
+                      <Bar value={m.v} className="mt-2" />
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+              <Panel>
+                <h3 className="font-bold">Metas del plan</h3>
+                <ul className="mt-3 space-y-2">
+                  {act.items.map((it) => { const pct = goalPct(it, b); return (
+                    <li key={it.k} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border p-3 text-sm">
+                      <span className="min-w-0"><span className="block font-semibold">{it.l} · {b[it.k] ?? 0}%</span><span className="block text-xs text-muted-foreground">{it.goal}</span></span>
+                      <Chip tone={pct >= 100 ? "success" : pct >= 70 ? "warning" : "coral"}>{pct >= 100 ? "✓ Cumplida" : `${pct}%`}</Chip>
+                    </li>
+                  ); })}
+                </ul>
+              </Panel>
+            </div>
+            <div className="min-w-0 space-y-5">
+              <Panel>
+                <h3 className="font-bold">Cómo reaccionó la gente</h3>
+                <ul className="mt-3 space-y-3 text-sm">
+                  {act.actors.map((ac) => { const v = values.find((m) => m.k === ac.cares)?.v ?? 0; const mood = v >= 75 ? ["😀", "Te respaldan públicamente."] : v >= BANCADA_PASS ? ["🙂", "Reconocen avances, piden más."] : ["😠", "Están inconformes con tu gestión."]; return (
+                    <li key={ac.n} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2"><span className="text-xl">{mood[0]}</span><span><span className="block font-semibold">{ac.icon} {ac.n}</span><span className="block text-xs text-muted-foreground">{mood[1]} ({GOV_METRICS.find((m) => m.k === ac.cares)?.l}: {v})</span></span></li>
+                  ); })}
+                </ul>
+              </Panel>
+              <Panel>
+                <h3 className="font-bold">Tus decisiones</h3>
+                <ul className="mt-3 space-y-2 text-sm">
+                  {act.events.map((ev, i) => { const p = run.picks[i]; return <li key={ev.title}><span className="block text-xs font-semibold text-primary">{ev.title}</span>{p == null ? "Sin decidir" : ev.choices[p]?.label}</li>; })}
+                </ul>
+              </Panel>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

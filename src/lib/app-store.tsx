@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { user, courses, challenges, projects, levels } from "@/lib/data";
 import { levelFor } from "@/lib/progress";
 import type { CouncilRoom, JoinRequest, Membership } from "@/lib/council";
+import type { GovRun } from "@/lib/government";
 import { COUNCIL_ROOMS, SAMPLE_REQUESTS } from "@/lib/council-rooms";
 
 export type CommunityProject = (typeof projects)[number];
@@ -23,6 +24,8 @@ type AppState = {
   challenges: Record<number, ChallengeWork>;
   recommended: string | null;
   council: CouncilState;
+  /** Laboratorio de Gobierno: avance por actividad. */
+  gov: Record<string, GovRun>;
 };
 
 const initialState: AppState = {
@@ -41,6 +44,7 @@ const initialState: AppState = {
     memberships: { c1: { status: "miembro", role: "Concejal", by: "admin" }, c3: { status: "miembro", role: "Veedor/a ciudadano", by: "admin" } },
     requests: SAMPLE_REQUESTS,
   },
+  gov: {},
 };
 
 type Ctx = AppState & {
