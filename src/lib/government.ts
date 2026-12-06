@@ -150,3 +150,140 @@ export const GOV_ACTIVITIES: GovActivity[] = [
       { k: "noche", l: "Economía nocturna segura", goal: "300 negocios formalizados", min: 5, target: 25, impact: I(0.2, 0.9, 0.2, 0.2) },
     ] },
 ];
+
+// ---------- Administración: crear, validar y probar el equilibrio de una actividad ----------
+/** Actividad gestionada por el administrador: solo las publicadas aparecen a los participantes. */
+export type GovManaged = GovActivity & { published: boolean };
+/** Tope de presupuesto que puede recibir un solo sector. */
+export const MAX_SHARE = 60;
+export const ITEM_LIMITS = { min: 3, max: 8 } as const;
+export const EVENT_LIMITS = { min: 1, max: 4 } as const;
+
+const blankImpact = (): Record<Metric, number> => ({ aprob: 0.3, empleo: 0.3, seguridad: 0.3, bienestar: 0.3 });
+export const blankItem = (k: string): GovItem => ({ k, l: "", goal: "", min: 10, target: 30, impact: blankImpact() });
+export const blankEvent = (): GovEvent => ({ title: "", text: "", choices: [{ label: "", note: "", effect: {} }, { label: "", note: "", effect: {} }] });
+export const blankActivity = (): GovManaged => ({
+  id: "", title: "", role: "", budget: "", xp: 100, minutes: 15, context: "", mission: "", published: false,
+  actors: [{ n: "", icon: "👥", cares: "aprob" }], events: [blankEvent(), blankEvent()], items: [blankItem("p1"), blankItem("p2"), blankItem("p3")],
+});
+
+/** Clave libre para una partida nueva. */
+export function nextItemKey(items: Pick<GovItem, "k">[]) {
+  let n = items.length + 1;
+  while (items.some((it) => it.k === `p${n}`)) n++;
+  return `p${n}`;
+}
+
+const inRange = (n: number, lo: number, hi: number) => Number.isFinite(n) && n >= lo && n <= hi;
+
+/** Lo que falta para que una actividad se pueda guardar. */
+export function activityIssues(a: GovActivity): string[] {
+  const out: string[] = [];
+  if (a.title.trim().length < 4) out.push("Escribe el título de la actividad");
+  if (a.role.trim().length < 3) out.push("Indica el cargo que asume el participante");
+  if (!a.budget.trim()) out.push("Indica el monto del presupuesto");
+  if (!inRange(a.minutes, 5, 90)) out.push("La duración va de 5 a 90 minutos");
+  if (!inRange(a.xp, 10, 500)) out.push("La recompensa va de 10 a 500 XP");
+  if (a.context.trim().length < 20) out.push("Describe la situación de partida (mínimo 20 caracteres)");
+  if (a.mission.trim().length < 20) out.push("Describe la misión (mínimo 20 caracteres)");
+  if (a.actors.length < 1 || a.actors.some((ac) => !ac.n.trim())) out.push("Cada actor necesita un nombre (mínimo un actor)");
+  if (a.items.length < ITEM_LIMITS.min || a.items.length > ITEM_LIMITS.max) out.push(`El presupuesto lleva entre ${ITEM_LIMITS.min} y ${ITEM_LIMITS.max} partidas`);
+  if (a.items.some((it) => !it.l.trim() || !it.goal.trim())) out.push("Cada partida necesita nombre y objetivo");
+  const names = a.items.map((it) => it.l.trim().toLowerCase()).filter(Boolean);
+  if (new Set(names).size !== names.length) out.push("Hay partidas con el mismo nombre");
+  if (a.items.some((it) => !inRange(it.target, 1, MAX_SHARE))) out.push(`La meta de cada partida va de 1% a ${MAX_SHARE}%`);
+  if (a.items.some((it) => !inRange(it.min, 0, MAX_SHARE) || it.min > it.target)) out.push("El mínimo legal de cada partida no puede superar su meta");
+  const mins = a.items.reduce((sum, it) => sum + (Number.isFinite(it.min) ? it.min : 0), 0);
+  if (mins > 100) out.push(`Los mínimos legales suman ${mins}%: no pueden pasar de 100%`);
+  for (const m of GOV_METRICS) if (!a.items.some((it) => it.impact[m.k] > 0)) out.push(`Ninguna partida aporta a «${m.l}»`);
+  if (a.events.length < EVENT_LIMITS.min || a.events.length > EVENT_LIMITS.max) out.push(`La actividad lleva entre ${EVENT_LIMITS.min} y ${EVENT_LIMITS.max} imprevistos`);
+  if (a.events.some((ev) => !ev.title.trim() || !ev.text.trim() || ev.choices.some((c) => !c.label.trim() || !c.note.trim()))) out.push("Cada imprevisto necesita título, descripción y dos respuestas con su consecuencia");
+  return out;
+}
+
+/** Identificador libre para una actividad nueva. */
+export function newActivityId(ids: string[]) {
+  let n = ids.length + 1;
+  while (ids.includes(`act-${n}`)) n++;
+  return `act-${n}`;
+}
+
+/** Limpia el borrador y le asigna identificador si es nueva. */
+export function buildActivity(d: GovManaged, ids: string[]): GovManaged {
+  const t = (s: string) => s.trim();
+  return {
+    ...d, id: d.id || newActivityId(ids), title: t(d.title), role: t(d.role), budget: t(d.budget), context: t(d.context), mission: t(d.mission),
+    actors: d.actors.map((ac) => ({ ...ac, n: t(ac.n), icon: t(ac.icon) || "👥" })),
+    items: d.items.map((it) => ({ ...it, l: t(it.l), goal: t(it.goal) })),
+    events: d.events.map((ev) => ({ title: t(ev.title), text: t(ev.text), choices: [{ ...ev.choices[0], label: t(ev.choices[0].label), note: t(ev.choices[0].note) }, { ...ev.choices[1], label: t(ev.choices[1].label), note: t(ev.choices[1].note) }] })),
+  };
+}
+
+/** Copia oculta de una actividad, lista para editar. */
+export function duplicateActivity(a: GovManaged, ids: string[]): GovManaged {
+  return { ...a, id: newActivityId(ids), title: `${a.title} (copia)`, published: false };
+}
+
+export type Balance = {
+  /** Se encontró al menos un plan que el Concejo aprueba. */
+  approvable: boolean;
+  bestScore: number | null; alloc: Record<string, number> | null; picks: number[] | null;
+  /** Se aprueba repartiendo por igual, sin importar las decisiones. */
+  tooEasy: boolean;
+};
+
+/** Mejor reparto (aproximado) para que las bancadas de `coalition` apoyen el plan, dado el efecto de las decisiones. */
+function allocFor(items: GovItem[], bonus: Record<Metric, number>, coalition: Metric[]) {
+  const alloc: Record<string, number> = Object.fromEntries(items.map((it) => [it.k, it.min]));
+  let left = 100 - items.reduce((sum, it) => sum + it.min, 0);
+  if (left < 0) return null;
+  const weights = GOV_METRICS.map((m) => items.reduce((sum, it) => sum + it.impact[m.k], 0));
+  const value = () => {
+    let total = 0; let short = 0;
+    GOV_METRICS.forEach((m, i) => {
+      const w = weights[i] ?? 0;
+      const base = w > 0 ? items.reduce((sum, it) => sum + it.impact[m.k] * Math.min(100, ((alloc[it.k] ?? 0) / Math.max(it.target, 1)) * 100), 0) / w : 0;
+      const v = Math.max(0, Math.min(100, base + bonus[m.k]));
+      total += v;
+      if (coalition.includes(m.k)) short += Math.max(0, BANCADA_PASS - v);
+    });
+    return total - short * 1000;
+  };
+  while (left > 0) {
+    let best: string | null = null; let bestV = -Infinity;
+    for (const it of items) {
+      const cur = alloc[it.k] ?? 0;
+      if (cur >= MAX_SHARE) continue;
+      alloc[it.k] = cur + 1; const v = value(); alloc[it.k] = cur;
+      if (v > bestV) { bestV = v; best = it.k; }
+    }
+    if (best === null) return null;
+    alloc[best] = (alloc[best] ?? 0) + 1; left--;
+  }
+  return alloc;
+}
+
+/** Prueba de equilibrio: busca un plan aprobable (probando decisiones y coaliciones de bancadas) y avisa si la actividad es trivial. */
+export function balanceCheck(a: Pick<GovActivity, "items" | "events">): Balance {
+  const combos: number[][] = a.events.reduce<number[][]>((acc) => acc.flatMap((p) => [[...p, 0], [...p, 1]]), [[]]);
+  const seats = GOV_METRICS.reduce((sum, m) => sum + m.seats, 0);
+  const coalitions: Metric[][] = [];
+  for (let mask = 1; mask < 1 << GOV_METRICS.length; mask++) {
+    const group = GOV_METRICS.filter((_, i) => mask & (1 << i));
+    if (group.reduce((sum, m) => sum + m.seats, 0) > seats / 2) coalitions.push(group.map((m) => m.k));
+  }
+  let best: Balance = { approvable: false, bestScore: null, alloc: null, picks: null, tooEasy: false };
+  for (const picks of combos) {
+    const bonus: Record<Metric, number> = { aprob: 0, empleo: 0, seguridad: 0, bienestar: 0 };
+    a.events.forEach((ev, i) => { for (const m of GOV_METRICS) bonus[m.k] += ev.choices[picks[i] ?? 0]?.effect[m.k] ?? 0; });
+    for (const coalition of coalitions) {
+      const alloc = allocFor(a.items, bonus, coalition);
+      if (!alloc) continue;
+      const res = presentPlan(a, { alloc, picks });
+      if (res.approved && res.score > (best.bestScore ?? -1)) best = { ...best, approvable: true, bestScore: res.score, alloc, picks };
+    }
+  }
+  const even = initialAlloc(a);
+  const evenValid = a.items.every((it) => (even[it.k] ?? 0) >= it.min);
+  return { ...best, tooEasy: evenValid && combos.every((picks) => presentPlan(a, { alloc: even, picks }).approved) };
+}

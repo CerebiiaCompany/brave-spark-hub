@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Download, RotateCcw, Target, Users, XCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Download, RotateCcw, Settings2, Target, Users, XCircle } from "lucide-react";
 import { PageHeader, Panel, Bar, PrimaryBtn, GhostBtn, Chip } from "@/components/ui-kit";
 import { useApp } from "@/lib/app-store";
 import { budgetIssues } from "@/lib/progress";
-import { BANCADA_PASS, GOV_ACTIVITIES, GOV_METRICS, MEDALS, goalPct, medalFor, metricValue, newRun, pendingDecisions, presentPlan, spreadRemainder, type GovActivity, type GovRun } from "@/lib/government";
+import { BANCADA_PASS, GOV_METRICS, MAX_SHARE, MEDALS, goalPct, medalFor, metricValue, newRun, pendingDecisions, presentPlan, spreadRemainder, type GovActivity, type GovRun } from "@/lib/government";
 import { Slider } from "@/components/ui/slider";
+import { GovAdmin } from "@/components/gov-admin";
 
 const STEPS = ["Contexto", "Presupuesto", "Decisiones", "Resultado"] as const;
 
@@ -20,14 +21,16 @@ export const Route = createFileRoute("/app/gobierno")({
     ],
   }),
   // La actividad abierta y su paso viven en la URL para poder volver atrás y enlazar.
-  validateSearch: (s: Record<string, unknown>): { actividad?: string; paso?: number } => ({
+  // `gestion` abre la administración: "lista", "nueva" o el id de la actividad que se edita.
+  validateSearch: (s: Record<string, unknown>): { actividad?: string; paso?: number; gestion?: string } => ({
     ...(typeof s["actividad"] === "string" ? { actividad: s["actividad"] } : {}),
+    ...(typeof s["gestion"] === "string" ? { gestion: s["gestion"] } : {}),
     ...(Number.isInteger(Number(s["paso"])) && s["paso"] !== undefined ? { paso: Number(s["paso"]) } : {}),
   }),
   component: Gobierno,
 });
 
-const SLIDER_MAX = 60;
+const SLIDER_MAX = MAX_SHARE;
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 
 async function downloadReport(act: GovActivity, run: GovRun, author: string) {
@@ -55,18 +58,23 @@ function Gobierno() {
   const app = useApp();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const act = GOV_ACTIVITIES.find((a) => a.id === search.actividad);
+  const act = app.govActs.find((a) => a.id === search.actividad);
+  const visible = app.govActs.filter((a) => a.published);
+  const manage = (gestion?: string) => { void navigate({ to: ".", search: gestion ? { gestion } : {} }); window.scrollTo({ top: 0 }); };
   const go = (actividad?: string, paso?: number) => { void navigate({ to: ".", search: actividad ? { actividad, ...(paso && paso > 1 ? { paso } : {}) } : {} }); window.scrollTo({ top: 0 }); };
 
+  if (search.gestion && !act) return <GovAdmin managing={search.gestion} onManage={manage} onTry={(id) => go(id)} />;
+
   if (!act) {
-    const runs = GOV_ACTIVITIES.map((a) => app.gov[a.id]);
+    const runs = visible.map((a) => app.gov[a.id]);
     const approved = runs.filter((r) => r?.approvedOnce).length;
     const bests = runs.flatMap((r) => (r?.best != null ? [r.best] : []));
     return (
       <div>
-        <PageHeader eyebrow="Simulación" title="Laboratorio de Gobierno" desc="Asume un cargo público, reparte el presupuesto, decide ante los imprevistos y defiende tu plan ante el Concejo." />
+        <PageHeader eyebrow="Simulación" title="Laboratorio de Gobierno" desc="Asume un cargo público, reparte el presupuesto, decide ante los imprevistos y defiende tu plan ante el Concejo."
+          action={<GhostBtn onClick={() => manage("lista")}><Settings2 className="h-4 w-4" />Administrar</GhostBtn>} />
         <dl className="grid grid-cols-3 gap-2 text-center">
-          {[["Planes aprobados", `${approved}/${GOV_ACTIVITIES.length}`], ["Mejor puntaje", bests.length ? `${Math.max(...bests)}/100` : "—"], ["Medallas", String(bests.filter((b) => medalFor(b)).length)]].map(([name, value]) => (
+          {[["Planes aprobados", `${approved}/${visible.length}`], ["Mejor puntaje", bests.length ? `${Math.max(...bests)}/100` : "—"], ["Medallas", String(bests.filter((b) => medalFor(b)).length)]].map(([name, value]) => (
             <div key={name} className="rounded-2xl bg-secondary p-3"><dd className="text-xl font-bold text-primary sm:text-2xl">{value}</dd><dt className="text-xs text-muted-foreground">{name}</dt></div>
           ))}
         </dl>
@@ -79,7 +87,7 @@ function Gobierno() {
           </ol>
         </Panel>
         <ul className="mt-5 grid gap-4 md:grid-cols-2">
-          {GOV_ACTIVITIES.map((a) => {
+          {visible.map((a) => {
             const run = app.gov[a.id];
             const medal = run?.best != null ? medalFor(run.best) : null;
             return (
@@ -159,7 +167,8 @@ function Gobierno() {
 
   return (
     <div>
-      <GhostBtn onClick={() => go()}><ArrowLeft className="h-4 w-4" />Volver al laboratorio</GhostBtn>
+      <GhostBtn onClick={() => (act.published ? go() : manage("lista"))}><ArrowLeft className="h-4 w-4" />{act.published ? "Volver al laboratorio" : "Volver a la administración"}</GhostBtn>
+      {!act.published && <p role="status" className="mt-3 rounded-xl bg-warning/15 p-3 text-sm">Vista de prueba: esta actividad está oculta y los participantes aún no la ven.</p>}
       <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-primary">{act.role}</p>
       <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{act.title}</h1>
 
