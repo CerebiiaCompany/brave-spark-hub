@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { Maximize2, Mic, MicOff, Minimize2, MoveDiagonal, PhoneOff, Video, VideoOff } from "lucide-react";
 import { initials } from "@/lib/progress";
 import { clampVideoSize, VIDEO_MIN_H } from "@/lib/council";
+import { Button } from "@/components/ui/button";
 
 type Attendee = { n: string; role: string };
 const base = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50";
@@ -12,11 +13,12 @@ const TONES = ["from-bright/40", "from-violet/40", "from-gold/30", "from-coral/3
 const MAX_TILES = 11;
 const DEFAULT_H = 380;
 
-export function CouncilVideoDemo({ enabled, roomName, me, people, speaker }: {
+export function CouncilVideoDemo({ enabled, roomName, me, people, speaker, onExpandedChange }: {
   /** El administrador activó la videollamada en esta sala. */
   enabled: boolean; roomName: string; me: string; people: Attendee[];
   /** Quien tiene la palabra en la sala ("Tú" si eres tú). */
   speaker: string | null;
+  onExpandedChange: (expanded: boolean) => void;
 }) {
   const [joined, setJoined] = useState(false);
   const [mic, setMic] = useState(false);
@@ -38,14 +40,14 @@ export function CouncilVideoDemo({ enabled, roomName, me, people, speaker }: {
   const limits = () => {
     const wrap = wrapRef.current;
     const bounds = wrap?.closest("[data-video-bounds]");
-    return { maxExtra: wrap && bounds ? Math.max(0, wrap.getBoundingClientRect().right - bounds.getBoundingClientRect().left - wrap.offsetWidth) : 0, maxH: Math.max(VIDEO_MIN_H, window.innerHeight - 96) };
+    return { maxExtra: wrap && bounds ? Math.max(0, bounds.clientWidth - (wrap.getBoundingClientRect().width - size.extra)) : 0, maxH: Math.max(VIDEO_MIN_H, window.innerHeight - 96) };
   };
   const resize = (extra: number, h: number) => setSize(clampVideoSize({ extra, h }, limits()));
   useEffect(() => {
     const onResize = () => setSize((cur) => (cur.h === null ? cur : clampVideoSize({ extra: cur.extra, h: cur.h }, limits())));
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, []);
+  }, [size.extra]);
 
   const toggleCam = async () => {
     if (cam) { stopCam(); return; }
@@ -71,6 +73,8 @@ export function CouncilVideoDemo({ enabled, roomName, me, people, speaker }: {
     resize(size.extra + (step[0] ?? 0), (boxRef.current?.offsetHeight ?? VIDEO_MIN_H) + (step[1] ?? 0));
   };
   const big = size.extra > 0 || (size.h ?? 0) > DEFAULT_H + 40;
+  useEffect(() => { onExpandedChange(joined && big); }, [joined, big, onExpandedChange]);
+  useEffect(() => () => onExpandedChange(false), [onExpandedChange]);
   const toggleBig = () => { if (big) setSize({ extra: 0, h: DEFAULT_H }); else { const l = limits(); resize(l.maxExtra, Math.min(l.maxH, 620)); } };
 
   // El orador actual siempre aparece en la llamada.
@@ -80,18 +84,18 @@ export function CouncilVideoDemo({ enabled, roomName, me, people, speaker }: {
   const hidden = people.length - shown.length;
 
   return (
-    <div ref={wrapRef} className="min-w-0">
-      <section ref={boxRef} aria-label="Videollamada de la sala" style={joined ? { width: `calc(100% + ${size.extra}px)`, marginLeft: -size.extra, height: size.h ?? undefined } : undefined}
-        className={`bg-chamber relative flex flex-col rounded-2xl p-3 text-navy-foreground shadow-lift sm:p-4 ${joined ? "z-30" : ""} ${size.extra > 0 ? "ring-2 ring-gold/60" : ""}`}>
+    <div ref={wrapRef} className="council-video-wrap min-w-0" style={{ "--video-extra": `${size.extra}px` } as import("react").CSSProperties}>
+      <section ref={boxRef} aria-label="Videollamada de la sala" style={joined ? { height: size.h ?? undefined } : undefined}
+        className={`bg-chamber relative flex min-h-0 flex-col rounded-2xl p-3 text-navy-foreground shadow-lift sm:p-4 ${size.extra > 0 ? "ring-2 ring-gold/60" : ""}`}>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-sm font-bold"><Video className="h-4 w-4 shrink-0 text-gold" /><span className="truncate">Videollamada</span><span className="shrink-0 rounded-full bg-gold px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-navy">Demostración</span></p>
             <p className="mt-0.5 truncate text-xs opacity-80">{joined ? `${people.length + 1} en la llamada · ${roomName}` : enabled ? "Mira cómo se vería la sesión con cámara y micrófono." : "El administrador aún no la activa en esta sala."}</p>
           </div>
-          {joined && <button type="button" className={iconBtn} onClick={toggleBig} aria-label={big ? "Volver al tamaño normal" : "Agrandar la videollamada"} title={big ? "Tamaño normal" : "Agrandar"}>{big ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</button>}
+          {joined && <Button variant="ghost" size="icon" type="button" className={iconBtn} onClick={toggleBig} aria-label={big ? "Volver al tamaño normal" : "Agrandar la videollamada"} title={big ? "Tamaño normal" : "Agrandar"}>{big ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</Button>}
         </div>
 
-        {!joined && enabled && <button type="button" className={`${base} mt-3 w-full bg-gold text-navy hover:bg-gold/90`} onClick={() => { setJoined(true); setSize({ extra: 0, h: DEFAULT_H }); }}><Video className="h-4 w-4" />Entrar a la videollamada</button>}
+        {!joined && enabled && <Button type="button" className={`${base} mt-3 w-full bg-gold text-navy hover:bg-gold/90`} onClick={() => { setJoined(true); setSize({ extra: 0, h: DEFAULT_H }); }}><Video className="h-4 w-4" />Entrar a la videollamada</Button>}
 
         {joined && (
           <>
@@ -115,15 +119,15 @@ export function CouncilVideoDemo({ enabled, roomName, me, people, speaker }: {
             </ul>
             {notice && <p role="status" className="mt-2 rounded-xl bg-navy-foreground/10 p-2 text-xs">{notice}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className={btn} aria-pressed={mic} aria-label={mic ? "Silenciar micrófono" : "Activar micrófono"} onClick={() => setMic(!mic)}>{mic ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}</button>
-              <button type="button" className={btn} aria-pressed={cam} aria-label={cam ? "Apagar cámara" : "Encender cámara"} onClick={toggleCam}>{cam ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}</button>
-              <button type="button" className={`${base} ml-auto bg-coral text-navy hover:bg-coral/90`} onClick={leave}><PhoneOff className="h-4 w-4" />Salir</button>
+              <Button variant="ghost" type="button" className={btn} aria-pressed={mic} aria-label={mic ? "Silenciar micrófono" : "Activar micrófono"} onClick={() => setMic(!mic)}>{mic ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}</Button>
+              <Button variant="ghost" type="button" className={btn} aria-pressed={cam} aria-label={cam ? "Apagar cámara" : "Encender cámara"} onClick={toggleCam}>{cam ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}</Button>
+              <Button type="button" className={`${base} ml-auto bg-coral text-navy hover:bg-coral/90`} onClick={leave}><PhoneOff className="h-4 w-4" />Salir</Button>
             </div>
-            <p className="mt-2 pl-8 text-[11px] opacity-75">Asistentes simulados. Arrastra la esquina para estirar la ventana.</p>
-            <button type="button" aria-label="Estirar la videollamada (arrastra o usa las flechas)" title="Arrastra para estirar" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onKeyDown={onKey}
+            <p className="mt-2 pl-8 text-[11px] opacity-75">Asistentes simulados.</p>
+            <Button variant="ghost" size="icon" type="button" aria-label="Estirar la videollamada (arrastra o usa las flechas)" title="Arrastra para estirar" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onKeyDown={onKey}
               className="absolute bottom-0 left-0 grid h-10 w-10 cursor-nesw-resize touch-none place-items-center rounded-bl-2xl rounded-tr-xl text-gold hover:bg-navy-foreground/15 focus-visible:outline-2 focus-visible:outline-gold">
               <MoveDiagonal className="h-4 w-4 -scale-x-100" />
-            </button>
+            </Button>
           </>
         )}
       </section>
