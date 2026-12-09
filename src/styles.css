@@ -144,16 +144,3 @@
   100% { opacity: 0; transform: translate(-50%, -240%) scale(1.3); }
 }
 @utility animate-rise { animation: rise 1.8s ease-out forwards; }
-
-/* Reserve a complete row for the call, including its expanded width. */
-.council-video-wrap { grid-column: 1 / -1; justify-self: end; width: 100%; }
-@media (min-width: 64rem) {
-  .council-video-wrap { width: min(100%, calc((100% - 3rem) / 3 + var(--video-extra, 0px))); }
-  .council-layout[data-video-expanded="true"] .council-chamber,
-  .council-layout[data-video-expanded="true"] .council-side-panel {
-    max-height: 24rem;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-  }
-  .council-layout[data-video-expanded="true"] .council-hemicycle { max-width: 24rem; }
-}

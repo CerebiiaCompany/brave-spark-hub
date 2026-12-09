@@ -104,7 +104,8 @@ function Congreso() {
   const setMemberships = (fn: (all: Record<string, Membership>) => Record<string, Membership>) => setCouncil((c) => ({ memberships: fn(c.memberships) }));
   const [roomId, setRoomId] = useState(rooms[0]!.id);
   const [entered, setEntered] = useState(false);
-  const [videoExpanded, setVideoExpanded] = useState(false);
+  // Ancho extra que pide la videollamada: la sala se recoge esa cantidad para que no se crucen.
+  const [videoExtra, setVideoExtra] = useState(0);
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const setSearch = (next: LobbySearch, replace = false) => navigate({ to: ".", replace, search: (prev) => cleanSearch({ ...prev, ...next }) });
@@ -456,10 +457,10 @@ function Congreso() {
         </Panel>
       )}
 
-      <div data-video-bounds data-video-expanded={videoExpanded} className="council-layout mt-6 grid gap-6 lg:grid-cols-3">
-        <div className="min-w-0 space-y-4 lg:col-span-2">
+      <div data-video-bounds style={{ "--video-extra": `${videoExtra}px` } as CSSProperties} className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_calc((100%_-_3rem)/3_+_var(--video-extra))]">
+        <div className="min-w-0 space-y-4">
           {/* Sala */}
-          <section aria-label={`Sala: ${room.name}`} className="council-chamber bg-chamber overflow-hidden rounded-2xl p-3 text-navy-foreground shadow-lift sm:p-5">
+          <section aria-label={`Sala: ${room.name}`} className="bg-chamber overflow-hidden rounded-2xl p-3 text-navy-foreground shadow-lift sm:p-5">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs">
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span className={`rounded-full px-2.5 py-1 font-bold text-navy ${s.closed ? "bg-success" : room.live ? "bg-coral" : "bg-gold"}`}>{s.closed ? "✓ FINALIZADA" : room.live ? "● EN VIVO" : "PROGRAMADA"}</span>
@@ -477,7 +478,7 @@ function Congreso() {
             </div>
 
             {/* Hemiciclo */}
-            <div className="council-hemicycle @container relative mx-auto mt-4 aspect-[100/56] w-full max-w-3xl">
+            <div className="@container relative mx-auto mt-4 aspect-[100/56] w-full max-w-3xl">
               {[92, 64, 36].map((w) => <div key={w} className="pointer-events-none absolute bottom-[10%] left-1/2 aspect-[2/1] -translate-x-1/2 rounded-t-full border border-b-0 border-navy-foreground/10" style={{ width: `${w}%` }} />)}
               {layout.seats.map((pos, i) => {
                 const person = i === mySeat ? undefined : curules[i < mySeat ? i : i - 1];
@@ -588,7 +589,7 @@ function Congreso() {
 
         {/* Panel lateral por pestañas y videollamada */}
         <div className="min-w-0 space-y-4 self-start">
-        <Panel className="council-side-panel min-w-0">
+        <Panel className="min-w-0">
           <Tabs value={side} onValueChange={setSide}>
             <TabsList className="grid h-auto w-full grid-cols-3 gap-1">
               <TabsTrigger value="vivo" className="min-h-9 px-1 text-xs">En vivo</TabsTrigger>
@@ -663,8 +664,8 @@ function Congreso() {
             </TabsContent>
           </Tabs>
         </Panel>
+        <CouncilVideoDemo key={room.id} enabled={Boolean(room.video)} roomName={room.name} me={app.profile.name} people={present} speaker={s.speaker} onExtraChange={setVideoExtra} />
         </div>
-        <CouncilVideoDemo key={room.id} enabled={Boolean(room.video)} roomName={room.name} me={app.profile.name} people={present} speaker={s.speaker} onExpandedChange={setVideoExpanded} />
       </div>
 
       {/* Documentos de la sesión por pestañas */}
