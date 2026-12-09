@@ -106,7 +106,7 @@ export function CouncilVideoDemo({ enabled, roomName, me, people, speaker, onExt
 
         {joined && (
           <>
-            <ul className="mt-3 grid min-h-0 flex-1 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2 overflow-y-auto">
+            <ul className="mt-3 grid min-h-0 flex-1 auto-rows-[minmax(5rem,1fr)] grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2 overflow-y-auto">
               <li className={`relative min-h-20 overflow-hidden rounded-xl bg-navy-foreground/10 ${speaker === "Tú" ? "ring-2 ring-gold" : ""}`}>
                 {cam ? <video ref={videoRef} autoPlay muted playsInline className="absolute inset-0 h-full w-full -scale-x-100 object-cover" />
                   : <span className="absolute inset-0 grid place-items-center"><span className="grid h-11 w-11 place-items-center rounded-full bg-gold text-sm font-bold text-navy">{initials(me)}</span></span>}
